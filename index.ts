@@ -1,0 +1,144 @@
+import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { loadSkill } from "./config.ts";
+import { hasHeredoc } from "./heredoc.ts";
+import { countLinesForTool } from "./lines.ts";
+import { runQuiz, type ChangeInfo } from "./quiz.ts";
+import { restoreSnapshot, takeSnapshot, type Snapshot } from "./snapshot.ts";
+
+const HEREDOC_REASON =
+  "BLOCKED: gli heredoc (<<) sono disabilitati. Non usare heredoc o script inline per " +
+  "scrivere/modificare file: usa `write` per i file nuovi, o `read` + `edit` per modificare.";
+
+function changeCode(toolName: string, input: Record<string, unknown>): string {
+  if (toolName === "write") {
+    return typeof input.content === "string" ? input.content : "";
+  }
+  if (toolName === "edit") {
+    const edits = Array.isArray(input.edits) ? input.edits : [];
+    return edits
+      .map((edit) => {
+        const e = (edit ?? {}) as { oldText?: unknown; newText?: unknown };
+        const oldText = typeof e.oldText === "string" ? e.oldText : "";
+        const newText = typeof e.newText === "string" ? e.newText : "";
+        return `--- prima\n${oldText}\n+++ dopo\n${newText}`;
+      })
+      .join("\n\n");
+  }
+  return "";
+}
+
+function lastAssistantText(ctx: ExtensionContext): string {
+  const branch = ctx.sessionManager.getBranch();
+  for (let i = branch.length - 1; i >= 0; i--) {
+    const entry = branch[i] as {
+      type?: string;
+      message?: { role?: string; content?: unknown };
+    };
+    if (entry.type !== "message" || entry.message?.role !== "assistant") continue;
+    const content = Array.isArray(entry.message.content) ? entry.message.content : [];
+    return content
+      .filter((c): c is { type: "text"; text: string } => (c as { type?: string })?.type === "text")
+      .map((c) => c.text)
+      .join("\n");
+  }
+  return "";
+}
+
+export default function budgetExtension(pi: ExtensionAPI) {
+  let limit: number | null = null;
+  let skill = "";
+  let dirty: ChangeInfo[] = [];
+  const snapshots = new Map<string, Snapshot>();
+
+  pi.registerCommand("budget", {
+    description: "Attiva il workflow budget: /budget <limite>",
+    handler: async (args, ctx) => {
+      const parsed = Number.parseInt(args.trim(), 10);
+      if (!Number.isFinite(parsed) || parsed <= 0) {
+        ctx.ui.notify("Uso: /budget <limite intero positivo>", "error");
+        return;
+      }
+      limit = parsed;
+      skill = loadSkill();
+      dirty = [];
+      const n = Math.max(1, Math.trunc(parsed / 20));
+      ctx.ui.setStatus("budget", `budget ${parsed} · N=${n}`);
+      ctx.ui.notify(`Budget attivo: ${parsed} righe, ${n} domande a fine turno.`, "info");
+    },
+  });
+
+  pi.on("before_agent_start", async (event) => {
+    if (limit === null) return undefined;
+    event.systemPromptOptions.sections["budget-workflow"] = skill;
+    return undefined;
+  });
+
+  pi.on("tool_call", async (event, ctx) => {
+    const input = (event.input ?? {}) as Record<string, unknown>;
+    if (event.toolName === "bash") {
+      const command = typeof input.command === "string" ? input.command : "";
+      if (hasHeredoc(command)) return { block: true, reason: HEREDOC_REASON };
+    }
+    if (limit !== null && (event.toolName === "write" || event.toolName === "edit")) {
+      const snapshot = takeSnapshot(ctx.cwd, input.path);
+      if (snapshot) snapshots.set(event.toolCallId, snapshot);
+      const lines = countLinesForTool(event.toolName, input);
+      if (lines > limit) {
+        if (snapshot) restoreSnapshot(snapshot);
+        snapshots.delete(event.toolCallId);
+        return {
+          block: true,
+          reason:
+            `BLOCKED: questa chiamata ${event.toolName} tocca ${lines} righe, oltre il budget di ${limit}. ` +
+            "Il file è stato riportato allo stato precedente alla modifica.",
+        };
+      }
+    }
+    return undefined;
+  });
+
+  pi.on("tool_result", async (event) => {
+    if (event.toolName !== "write" && event.toolName !== "edit") return;
+    const snapshot = snapshots.get(event.toolCallId);
+    snapshots.delete(event.toolCallId);
+    const input = (event.input ?? {}) as Record<string, unknown>;
+    const lines = countLinesForTool(event.toolName, input);
+    if (limit !== null && !event.isError && lines > limit && snapshot) {
+      restoreSnapshot(snapshot);
+      return {
+        isError: true,
+        content: [
+          {
+            type: "text",
+            text:
+              `BLOCKED: la modifica tocca ${lines} righe, oltre il budget di ${limit}. ` +
+              "Il file è stato riportato allo stato precedente alla modifica.",
+          },
+        ],
+      };
+    }
+    if (event.isError) return;
+    dirty.push({
+      tool: event.toolName,
+      path: typeof input.path === "string" ? input.path : "?",
+      lines,
+      code: changeCode(event.toolName, input),
+    });
+  });
+
+  pi.on("agent_before_settle", async (_event, ctx) => {
+    if (limit === null || dirty.length === 0) return undefined;
+    if (!ctx.hasUI) {
+      dirty = [];
+      return undefined;
+    }
+    const changes = dirty;
+    dirty = [];
+    try {
+      await runQuiz(ctx, limit, changes, lastAssistantText(ctx));
+    } catch (err) {
+      ctx.ui.notify(`Budget: verifica fallita: ${String(err)}`, "error");
+    }
+    return undefined;
+  });
+}
