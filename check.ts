@@ -90,6 +90,9 @@ await fire("tool_result", { toolName: "write", toolCallId: "t4d", input: { path:
 
 // Quiz: blocks until a correct answer; replays on wrong answer
 let prompts = 0;
+let sawLoading = false;
+let releaseGeneration = () => {};
+const generationGate = new Promise<void>((resolve) => { releaseGeneration = resolve; });
 const evalAnswers: string[] = [];
 const quizCtx = {
   cwd: dir,
@@ -103,6 +106,7 @@ const quizCtx = {
       if (options?.sessionId !== "sess-1") fail("missing sessionId in model call");
       const text = input.messages[0].content[0].text as string;
       if (text.includes("Genera esattamente")) {
+        await generationGate;
         return {
           content: [{
             type: "text",
@@ -127,23 +131,43 @@ const quizCtx = {
     setStatus() {},
     custom(factory: any) {
       prompts += 1;
-      const answer = prompts === 1 ? "sbagliata" : "corretta";
       return new Promise((resolve) => {
-        const comp = factory(
-          { requestRender() {} },
-          { fg: (_k: string, s: string) => s },
-          { matches: (data: string, id: string) => (id === "tui.input.submit" && data === "\r") || (id === "app.clear" && data === "\x03") },
-          resolve,
-        );
-        comp.render(80);
-        for (const ch of answer) comp.handleInput(ch);
+        let closed = false;
+        let tick = () => {};
+        const tui = { requestRender() { setImmediate(() => tick()); } };
+        const theme = { fg: (_k: string, s: string) => s };
+        const keybindings = {
+          matches: (data: string, id: string) =>
+            (id === "tui.input.submit" && data === "\r") || (id === "app.clear" && data === "\x03"),
+        };
+        const comp = factory(tui, theme, keybindings, (value: any) => {
+          closed = true;
+          resolve(value);
+        });
+        if (comp.render(80).join("\n").includes("generazione domande")) sawLoading = true;
+        comp.handleInput("x");
         comp.handleInput("\r");
+        if (evalAnswers.length !== 0) fail("input during loading was not blocked");
+        const scripted = ["sbagliata", "corretta", "corretta"];
+        let answerIdx = 0;
+        tick = () => {
+          if (closed) return;
+          const screen = comp.render(80).join("\n");
+          if (screen.includes("Invio invia · Esc annulla") && answerIdx < scripted.length) {
+            const answer = scripted[answerIdx++];
+            for (const ch of answer) comp.handleInput(ch);
+            comp.handleInput("\r");
+          }
+        };
+        releaseGeneration();
+        setImmediate(tick);
       });
     },
   },
 };
 await fire("agent_before_settle", {}, quizCtx);
-if (prompts !== 3) fail(`quiz should prompt 3 times (wrong + right + next question), got ${prompts}`);
+if (prompts !== 1) fail(`quiz should use one persistent screen, got ${prompts}`);
+if (!sawLoading) fail("loading screen not shown before questions");
 if (evalAnswers.join(",") !== "sbagliata,corretta,corretta") fail(`unexpected answers ${evalAnswers}`);
 
 // /budget-lazy: enforces budget but skips quiz at settle
@@ -155,6 +179,6 @@ if (!(await fire("tool_call", { toolName: "bash", toolCallId: "t5", input: { com
 await fire("tool_call", { toolName: "write", toolCallId: "t6", input: { path: "b.ts", content: "x\n" } });
 await fire("tool_result", { toolName: "write", toolCallId: "t6", input: { path: "b.ts", content: "x\n" }, isError: false });
 await fire("agent_before_settle", {}, { ...quizCtx, modelRegistry: { find: () => fail("lazy mode called model for questions"), complete: () => fail("lazy mode called model") } });
-if (prompts !== 3) fail("lazy mode should not prompt");
+if (prompts !== 1) fail("lazy mode should not prompt");
 
 console.log("all checks passed");

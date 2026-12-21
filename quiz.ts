@@ -266,10 +266,7 @@ export async function evaluateAnswer(
   return { correct, feedback: text };
 }
 
-type PromptResult =
-  | { type: "answer"; value: string }
-  | { type: "cancel" }
-  | { type: "exit" };
+type QuizDone = { type: "done" } | { type: "exit" };
 
 function wrapLine(line: string, width: number): string[] {
   if (line.length <= width) return [line];
@@ -285,32 +282,110 @@ function wrapLine(line: string, width: number): string[] {
   return out;
 }
 
-function promptAnswer(ctx: ExtensionContext, title: string): Promise<PromptResult> {
-  return ctx.ui.custom<PromptResult>((tui, theme, keybindings, done) => {
+export async function runQuiz(
+  ctx: ExtensionContext,
+  limit: number,
+  changes: ChangeInfo[],
+  lastAssistantText: string,
+): Promise<void> {
+  const n = Math.max(1, Math.trunc(limit / 20));
+  const settings = loadSettings();
+  const result = await ctx.ui.custom<QuizDone>((tui, theme, keybindings, done) => {
+    let questions: Quiz[] = [];
+    let index = 0;
     let value = "";
-    let lastCtrlC = 0;
-    let ctrlCArmed = false;
+    let warning = "";
+    let phase: "loading" | "asking" | "evaluating" = "loading";
     let cachedWidth: number | undefined;
     let cachedLines: string[] | undefined;
-
+    let lastCtrlC = 0;
+    let ctrlCArmed = false;
     const invalidate = () => {
       cachedWidth = undefined;
       cachedLines = undefined;
     };
-
+    const refresh = () => {
+      invalidate();
+      tui.requestRender();
+    };
+    const start = async () => {
+      try {
+        questions = await generateQuestions(ctx, settings, n, changes, lastAssistantText);
+      } catch (err) {
+        ctx.ui.notify(`Budget: generazione domande fallita (${String(err)}).`, "error");
+        const codeContext = buildCodeContext(ctx, changes, lastAssistantText);
+        const fallback = fallbackQuestions(n, changes, codeContext);
+        questions = fallback.map((q) => ({ display: q, grading: q }));
+      }
+      if (ctx.signal?.aborted) {
+        done({ type: "done" });
+        return;
+      }
+      phase = "asking";
+      refresh();
+    };
+    const submit = async (answer: string) => {
+      const quiz = questions[index];
+      phase = "evaluating";
+      warning = "";
+      refresh();
+      try {
+        const verdict = await evaluateAnswer(ctx, settings, quiz, answer);
+        if (ctx.signal?.aborted) {
+          done({ type: "done" });
+          return;
+        }
+        if (verdict.correct) {
+          const last = index === questions.length - 1;
+          ctx.ui.notify(
+            last ? "Risposta corretta. Turno sbloccato." : `Risposta corretta (${index + 1}/${questions.length}).`,
+            "info",
+          );
+          if (last) {
+            done({ type: "done" });
+            return;
+          }
+          index += 1;
+          value = "";
+        } else {
+          const why = verdict.feedback ? `: ${verdict.feedback}` : "";
+          warning = `Risposta non corretta${why}. Riprova.`;
+          ctx.ui.notify(warning, "warning");
+          value = "";
+        }
+      } catch (err) {
+        if (ctx.signal?.aborted) {
+          done({ type: "done" });
+          return;
+        }
+        warning = `Valutazione fallita (${String(err)}). Riprova.`;
+        ctx.ui.notify(warning, "error");
+        value = "";
+      }
+      phase = "asking";
+      refresh();
+    };
+    void start();
     return {
       render(width: number): string[] {
         if (cachedLines && cachedWidth === width) return cachedLines;
         const safeWidth = Math.max(20, width);
         const lines: string[] = [];
+        const quiz = questions[index];
+        const title = quiz
+          ? `Budget check (domanda ${index + 1} di ${questions.length}) — rispondi in modo completo:\n\n${quiz.display}`
+          : "Budget check — generazione domande...";
         for (const raw of title.split("\n")) {
-          for (const wrapped of wrapLine(raw, safeWidth)) {
-            lines.push(wrapped);
-          }
+          for (const wrapped of wrapLine(raw, safeWidth)) lines.push(wrapped);
         }
         lines.push("");
-        const shown = value === "" ? theme.fg("dim", "...") : value;
-        for (const wrapped of wrapLine(`> ${shown}█`, safeWidth)) lines.push(wrapped);
+        if (phase === "evaluating") lines.push(theme.fg("dim", "Valutazione in corso..."));
+        else if (phase === "loading") lines.push(theme.fg("dim", "Attendi, preparo le domande..."));
+        else {
+          const shown = value === "" ? theme.fg("dim", "...") : value;
+          for (const wrapped of wrapLine(`> ${shown}█`, safeWidth)) lines.push(wrapped);
+        }
+        if (warning) for (const wrapped of wrapLine(warning, safeWidth)) lines.push(wrapped);
         lines.push("");
         const hint = ctrlCArmed
           ? "Premi Ctrl+C di nuovo per uscire da pi."
@@ -330,88 +405,32 @@ function promptAnswer(ctx: ExtensionContext, title: string): Promise<PromptResul
           lastCtrlC = now;
           ctrlCArmed = true;
           value = "";
-          invalidate();
-          tui.requestRender();
+          refresh();
           return;
         }
+        if (phase !== "asking") return;
         if (keybindings.matches(data, "tui.input.submit") || data === "\r" || data === "\n") {
-          done({ type: "answer", value: value.trim() });
+          void submit(value.trim());
           return;
         }
         if (data === "\x1b" || keybindings.matches(data, "tui.select.cancel")) {
-          done({ type: "cancel" });
+          warning = "Devi rispondere correttamente per terminare il turno.";
+          ctx.ui.notify(warning, "warning");
+          refresh();
           return;
         }
-        if (data === "\x7f" || data === "\b") {
-          value = value.slice(0, -1);
-        } else if (data === "\x15") {
-          value = "";
-        } else if (data.startsWith("\x1b")) {
-          return;
-        } else {
+        if (data === "\x7f" || data === "\b") value = value.slice(0, -1);
+        else if (data === "\x15") value = "";
+        else if (data.startsWith("\x1b")) return;
+        else {
           const clean = data.replace(/[\x00-\x1f\x7f]/g, " ");
           if (clean) value += clean;
         }
         ctrlCArmed = false;
-        invalidate();
-        tui.requestRender();
+        refresh();
       },
       invalidate,
     };
   });
-}
-
-export async function runQuiz(
-  ctx: ExtensionContext,
-  limit: number,
-  changes: ChangeInfo[],
-  lastAssistantText: string,
-): Promise<void> {
-  const n = Math.max(1, Math.trunc(limit / 20));
-  const settings = loadSettings();
-  let questions: Quiz[];
-  try {
-    questions = await generateQuestions(ctx, settings, n, changes, lastAssistantText);
-  } catch (err) {
-    ctx.ui.notify(`Budget: generazione domande fallita (${String(err)}).`, "error");
-    const codeContext = buildCodeContext(ctx, changes, lastAssistantText);
-    const fallback = fallbackQuestions(n, changes, codeContext);
-    questions = fallback.map((q) => ({ display: q, grading: q }));
-  }
-  const total = questions.length;
-  for (let i = 0; i < total; i++) {
-    const quiz = questions[i];
-    const title =
-      `Budget check (domanda ${i + 1} di ${total}) — rispondi in modo completo:\n\n` +
-      quiz.display;
-    let passed = false;
-    while (!passed && !ctx.signal?.aborted) {
-      const result = await promptAnswer(ctx, title);
-      if (ctx.signal?.aborted) return;
-      if (result.type === "exit") {
-        ctx.shutdown();
-        return;
-      }
-      if (result.type === "cancel") {
-        ctx.ui.notify("Devi rispondere correttamente per terminare il turno.", "warning");
-        continue;
-      }
-      try {
-        const verdict = await evaluateAnswer(ctx, settings, quiz, result.value);
-        if (verdict.correct) {
-          if (i === total - 1) {
-            ctx.ui.notify("Risposta corretta. Turno sbloccato.", "info");
-          } else {
-            ctx.ui.notify(`Risposta corretta (${i + 1}/${total}).`, "info");
-          }
-          passed = true;
-          continue;
-        }
-        const why = verdict.feedback ? `: ${verdict.feedback}` : "";
-        ctx.ui.notify(`Risposta non corretta${why}. Riprova.`, "warning");
-      } catch (err) {
-        ctx.ui.notify(`Valutazione fallita (${String(err)}). Riprova.`, "error");
-      }
-    }
-  }
+  if (result?.type === "exit") ctx.shutdown();
 }
