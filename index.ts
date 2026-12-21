@@ -69,7 +69,8 @@ export default function budgetExtension(pi: ExtensionAPI) {
 
   pi.on("before_agent_start", async (event) => {
     if (limit === null) return undefined;
-    event.systemPromptOptions.sections["budget-workflow"] = skill;
+    const options = event.systemPromptOptions;
+    (options.sections ??= {})["budget-workflow"] = skill;
     return undefined;
   });
 
