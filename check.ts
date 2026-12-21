@@ -131,7 +131,7 @@ const quizCtx = {
   },
 };
 await fire("agent_before_settle", {}, quizCtx);
-if (prompts !== 2) fail(`quiz should re-prompt once, got ${prompts}`);
-if (evalAnswers.join(",") !== "sbagliata,corretta") fail(`unexpected answers ${evalAnswers}`);
+if (prompts !== 3) fail(`quiz should prompt 3 times (wrong + right + next question), got ${prompts}`);
+if (evalAnswers.join(",") !== "sbagliata,corretta,corretta") fail(`unexpected answers ${evalAnswers}`);
 
 console.log("all checks passed");

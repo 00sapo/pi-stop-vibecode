@@ -175,11 +175,7 @@ function parseQuestions(text: string, n: number): ParsedQuestion[] | null {
   return questions.slice(0, n);
 }
 
-function formatDisplay(questions: ParsedQuestion[]): string {
-  return questions.map((q, i) => `${i + 1}. ${q.question}`).join("\n\n");
-}
-
-function fallbackQuestions(n: number, changes: ChangeInfo[], codeContext: string): string {
+function fallbackQuestions(n: number, changes: ChangeInfo[], codeContext: string): string[] {
   const names = new Set<string>();
   const re = /(?:function|class|interface|type|enum|const|let)\s+([A-Za-z_$][\w$]*)/g;
   let match: RegExpExecArray | null;
@@ -203,7 +199,14 @@ function fallbackQuestions(n: number, changes: ChangeInfo[], codeContext: string
     if (pool.length >= n) break;
     pool.push(extra);
   }
-  return pool.slice(0, Math.max(1, n)).map((q, i) => `${i + 1}. ${q}`).join("\n");
+  return pool.slice(0, Math.max(1, n));
+}
+
+function toQuizzes(questions: ParsedQuestion[]): Quiz[] {
+  return questions.map((q) => ({
+    display: q.question,
+    grading: JSON.stringify(q, null, 2),
+  }));
 }
 
 export async function generateQuestions(
@@ -212,7 +215,7 @@ export async function generateQuestions(
   n: number,
   changes: ChangeInfo[],
   lastAssistantText: string,
-): Promise<Quiz> {
+): Promise<Quiz[]> {
   const codeContext = buildCodeContext(ctx, changes, lastAssistantText);
   const model = resolveModel(ctx, settings.questionModel);
   const changeList = changes
@@ -225,14 +228,12 @@ export async function generateQuestions(
 
   const raw = await callModel(ctx, model, QUESTION_SYSTEM, userText, 8192);
   const parsed = parseQuestions(raw, n);
-  if (parsed) {
-    return { display: formatDisplay(parsed), grading: JSON.stringify(parsed, null, 2) };
-  }
+  if (parsed) return toQuizzes(parsed);
   const fallback = fallbackQuestions(n, changes, codeContext);
   if (!raw || raw.trimStart().startsWith("{")) {
-    return { display: fallback, grading: fallback };
+    return fallback.map((q) => ({ display: q, grading: q }));
   }
-  return { display: raw, grading: raw };
+  return [{ display: raw, grading: raw }];
 }
 
 async function evaluateAnswer(
@@ -368,37 +369,49 @@ export async function runQuiz(
 ): Promise<void> {
   const n = Math.max(1, Math.trunc(limit / 20));
   const settings = loadSettings();
-  let quiz: Quiz;
+  let questions: Quiz[];
   try {
-    quiz = await generateQuestions(ctx, settings, n, changes, lastAssistantText);
+    questions = await generateQuestions(ctx, settings, n, changes, lastAssistantText);
   } catch (err) {
     ctx.ui.notify(`Budget: generazione domande fallita (${String(err)}).`, "error");
     const codeContext = buildCodeContext(ctx, changes, lastAssistantText);
     const fallback = fallbackQuestions(n, changes, codeContext);
-    quiz = { display: fallback, grading: fallback };
+    questions = fallback.map((q) => ({ display: q, grading: q }));
   }
-  const title = `Budget check (${n} ${n === 1 ? "domanda" : "domande"}) — rispondi in modo completo:\n\n${quiz.display}`;
-  while (!ctx.signal?.aborted) {
-    const result = await promptAnswer(ctx, title);
-    if (ctx.signal?.aborted) return;
-    if (result.type === "exit") {
-      ctx.shutdown();
-      return;
-    }
-    if (result.type === "cancel") {
-      ctx.ui.notify("Devi rispondere correttamente per terminare il turno.", "warning");
-      continue;
-    }
-    try {
-      const verdict = await evaluateAnswer(ctx, settings, quiz, result.value);
-      if (verdict.correct) {
-        ctx.ui.notify("Risposta corretta. Turno sbloccato.", "info");
+  const total = questions.length;
+  for (let i = 0; i < total; i++) {
+    const quiz = questions[i];
+    const title =
+      `Budget check (domanda ${i + 1} di ${total}) — rispondi in modo completo:\n\n` +
+      quiz.display;
+    let passed = false;
+    while (!passed && !ctx.signal?.aborted) {
+      const result = await promptAnswer(ctx, title);
+      if (ctx.signal?.aborted) return;
+      if (result.type === "exit") {
+        ctx.shutdown();
         return;
       }
-      const why = verdict.feedback ? `: ${verdict.feedback}` : "";
-      ctx.ui.notify(`Risposta non corretta${why}. Riprova.`, "warning");
-    } catch (err) {
-      ctx.ui.notify(`Valutazione fallita (${String(err)}). Riprova.`, "error");
+      if (result.type === "cancel") {
+        ctx.ui.notify("Devi rispondere correttamente per terminare il turno.", "warning");
+        continue;
+      }
+      try {
+        const verdict = await evaluateAnswer(ctx, settings, quiz, result.value);
+        if (verdict.correct) {
+          if (i === total - 1) {
+            ctx.ui.notify("Risposta corretta. Turno sbloccato.", "info");
+          } else {
+            ctx.ui.notify(`Risposta corretta (${i + 1}/${total}).`, "info");
+          }
+          passed = true;
+          continue;
+        }
+        const why = verdict.feedback ? `: ${verdict.feedback}` : "";
+        ctx.ui.notify(`Risposta non corretta${why}. Riprova.`, "warning");
+      } catch (err) {
+        ctx.ui.notify(`Valutazione fallita (${String(err)}). Riprova.`, "error");
+      }
     }
   }
 }
