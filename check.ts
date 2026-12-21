@@ -1,0 +1,136 @@
+import { mkdtempSync, readFileSync, writeFileSync, existsSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import budgetExtension from "./index.ts";
+import { loadSkill } from "./config.ts";
+
+const handlers = new Map<string, Function[]>();
+const commands = new Map<string, Function>();
+const pi = {
+  registerCommand(name: string, opts: { handler: Function }) {
+    commands.set(name, opts.handler);
+  },
+  on(event: string, fn: Function) {
+    const list = handlers.get(event) ?? [];
+    list.push(fn);
+    handlers.set(event, list);
+  },
+} as never;
+
+budgetExtension(pi as never);
+
+const fail = (msg: string) => { throw new Error(msg); };
+const notes: string[] = [];
+const statuses: string[] = [];
+const ui = {
+  notify(msg: string, kind?: string) { notes.push(`${kind}:${msg}`); },
+  setStatus(id: string, val?: string) { statuses.push(`${id}=${val}`); },
+};
+const dir = mkdtempSync(join(tmpdir(), "budget-check-"));
+
+async function fire(event: string, args: any, ctx: any = {}) {
+  let res: any;
+  for (const h of handlers.get(event) ?? []) res = await h(args, { cwd: dir, ui, ...ctx });
+  return res;
+}
+
+// before /budget: no skill, no enforcement
+let ev: any = { systemPromptOptions: { sections: {} as Record<string, string> } };
+await fire("before_agent_start", ev);
+if (Object.keys(ev.systemPromptOptions.sections).length !== 0) fail("skill injected before /budget");
+if (await fire("tool_call", { toolName: "bash", toolCallId: "t0", input: { command: "cat <<EOF\nx\nEOF" } })) fail("heredoc blocked before /budget");
+if (await fire("tool_call", { toolName: "Agent", toolCallId: "t0b", input: {} })) fail("Agent blocked before /budget");
+
+// /budget 40
+await commands.get("budget")!("40", { ui });
+if (!statuses.at(-1)?.includes("N=2")) fail("wrong status");
+if (!notes.at(-1)?.includes("Budget attivo: 40 righe, 2 domande")) fail("wrong notify");
+if (!loadSkill().includes("Budget workflow")) fail("loadSkill");
+
+// skill injected after /budget (also when sections missing on options)
+ev = { systemPromptOptions: {} as any };
+await fire("before_agent_start", ev);
+const section = ev.systemPromptOptions.sections?.["budget-workflow"];
+if (typeof section !== "string" || !section.includes("Budget workflow")) fail("skill not injected");
+if (section !== loadSkill()) fail("injected skill differs from file");
+
+// heredoc and subagents blocked
+if (!(await fire("tool_call", { toolName: "bash", toolCallId: "t1", input: { command: "cat <<EOF\nhi\nEOF" } }))?.block) fail("heredoc allowed");
+for (const toolName of ["Agent", "SubagentWorkflow", "subagent", "MySubagentTool"]) {
+  if (!(await fire("tool_call", { toolName, toolCallId: "t1b", input: {} }))?.block) fail(`${toolName} allowed`);
+}
+
+// under-limit write allowed and recorded
+const p = join(dir, "a.ts");
+if (await fire("tool_call", { toolName: "write", toolCallId: "t2", input: { path: "a.ts", content: "x\ny\n" } })) fail("small write blocked");
+await fire("tool_result", { toolName: "write", toolCallId: "t2", input: { path: "a.ts", content: "x\ny\n" }, isError: false });
+
+// over-limit write blocked and file absent
+const big = Array.from({ length: 41 }, (_, i) => `line${i}`).join("\n") + "\n";
+if (!(await fire("tool_call", { toolName: "write", toolCallId: "t3", input: { path: "a.ts", content: big } }))?.block) fail("big write allowed");
+if (existsSync(p)) fail("blocked write created file");
+
+// over-limit edit blocked and content preserved
+writeFileSync(p, "old\n");
+const edits = Array.from({ length: 41 }, (_, i) => ({ oldText: `old${i}`, newText: `new${i}` }));
+if (!(await fire("tool_call", { toolName: "edit", toolCallId: "t4", input: { path: "a.ts", edits } }))?.block) fail("big edit allowed");
+if (readFileSync(p, "utf8") !== "old\n") fail("blocked edit changed file");
+
+// Quiz: blocks until a correct answer; replays on wrong answer
+let prompts = 0;
+const evalAnswers: string[] = [];
+const quizCtx = {
+  cwd: dir,
+  hasUI: true,
+  signal: new AbortController().signal,
+  sessionManager: { getBranch: () => [] },
+  shutdown() {},
+  modelRegistry: {
+    find: () => ({ id: "mock" }),
+    complete: async (_m: any, input: any) => {
+      const text = input.messages[0].content[0].text as string;
+      if (text.includes("Genera esattamente")) {
+        return {
+          content: [{
+            type: "text",
+            text: JSON.stringify({
+              questions: Array.from({ length: 2 }, (_, i) => ({
+                question: `Q${i + 1} su countLinesForTool?`,
+                options: ["A) 1", "B) 2", "C) 3", "D) 4"],
+                answer: "A",
+                explanation: "mock",
+              })),
+            }),
+          }],
+        };
+      }
+      const answer = text.split("Risposta libera dell'utente:\n")[1]?.trim() ?? "";
+      evalAnswers.push(answer);
+      return { content: [{ type: "text", text: JSON.stringify({ correct: answer === "corretta", feedback: "mock" }) }] };
+    },
+  },
+  ui: {
+    notify(msg: string, kind?: string) { notes.push(`${kind}:${msg}`); },
+    setStatus() {},
+    custom(factory: any) {
+      prompts += 1;
+      const answer = prompts === 1 ? "sbagliata" : "corretta";
+      return new Promise((resolve) => {
+        const comp = factory(
+          { requestRender() {} },
+          { fg: (_k: string, s: string) => s },
+          { matches: (data: string, id: string) => (id === "tui.input.submit" && data === "\r") || (id === "app.clear" && data === "\x03") },
+          resolve,
+        );
+        comp.render(80);
+        for (const ch of answer) comp.handleInput(ch);
+        comp.handleInput("\r");
+      });
+    },
+  },
+};
+await fire("agent_before_settle", {}, quizCtx);
+if (prompts !== 2) fail(`quiz should re-prompt once, got ${prompts}`);
+if (evalAnswers.join(",") !== "sbagliata,corretta") fail(`unexpected answers ${evalAnswers}`);
+
+console.log("all checks passed");

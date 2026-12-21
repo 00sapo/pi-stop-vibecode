@@ -9,6 +9,13 @@ const HEREDOC_REASON =
   "BLOCKED: gli heredoc (<<) sono disabilitati. Non usare heredoc o script inline per " +
   "scrivere/modificare file: usa `write` per i file nuovi, o `read` + `edit` per modificare.";
 
+const SUBAGENT_REASON =
+  "BLOCKED: il workflow budget non ammette subagent (Agent, SubagentWorkflow o simili).";
+
+function isSubagentTool(toolName: string): boolean {
+  return /^(?:agent|.*subagent.*)$/i.test(toolName);
+}
+
 function changeCode(toolName: string, input: Record<string, unknown>): string {
   if (toolName === "write") {
     return typeof input.content === "string" ? input.content : "";
@@ -75,12 +82,16 @@ export default function budgetExtension(pi: ExtensionAPI) {
   });
 
   pi.on("tool_call", async (event, ctx) => {
+    if (limit === null) return undefined;
     const input = (event.input ?? {}) as Record<string, unknown>;
     if (event.toolName === "bash") {
       const command = typeof input.command === "string" ? input.command : "";
       if (hasHeredoc(command)) return { block: true, reason: HEREDOC_REASON };
     }
-    if (limit !== null && (event.toolName === "write" || event.toolName === "edit")) {
+    if (isSubagentTool(event.toolName)) {
+      return { block: true, reason: SUBAGENT_REASON };
+    }
+    if (event.toolName === "write" || event.toolName === "edit") {
       const snapshot = takeSnapshot(ctx.cwd, input.path);
       if (snapshot) snapshots.set(event.toolCallId, snapshot);
       const lines = countLinesForTool(event.toolName, input);
