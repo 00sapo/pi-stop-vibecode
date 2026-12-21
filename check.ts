@@ -134,4 +134,15 @@ await fire("agent_before_settle", {}, quizCtx);
 if (prompts !== 3) fail(`quiz should prompt 3 times (wrong + right + next question), got ${prompts}`);
 if (evalAnswers.join(",") !== "sbagliata,corretta,corretta") fail(`unexpected answers ${evalAnswers}`);
 
+// /budget-lazy: enforces budget but skips quiz at settle
+if (!commands.has("budget-lazy")) fail("missing /budget-lazy command");
+await commands.get("budget-lazy")!("40", { ui });
+if (!statuses.at(-1)?.includes("budget-lazy 40")) fail("wrong lazy status");
+if (!notes.at(-1)?.includes("nessun quiz")) fail("wrong lazy notify");
+if (!(await fire("tool_call", { toolName: "bash", toolCallId: "t5", input: { command: "cat <<EOF\nhi\nEOF" } }))?.block) fail("heredoc allowed in lazy mode");
+await fire("tool_call", { toolName: "write", toolCallId: "t6", input: { path: "b.ts", content: "x\n" } });
+await fire("tool_result", { toolName: "write", toolCallId: "t6", input: { path: "b.ts", content: "x\n" }, isError: false });
+await fire("agent_before_settle", {}, { ...quizCtx, modelRegistry: { find: () => fail("lazy mode called model for questions"), complete: () => fail("lazy mode called model") } });
+if (prompts !== 3) fail("lazy mode should not prompt");
+
 console.log("all checks passed");

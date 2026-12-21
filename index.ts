@@ -53,25 +53,39 @@ function lastAssistantText(ctx: ExtensionContext): string {
 
 export default function budgetExtension(pi: ExtensionAPI) {
   let limit: number | null = null;
+  let quizEnabled = true;
   let skill = "";
   let dirty: ChangeInfo[] = [];
   const snapshots = new Map<string, Snapshot>();
 
+  const activate = (command: string, withQuiz: boolean) => async (args: string, ctx: ExtensionContext) => {
+    const parsed = Number.parseInt(args.trim(), 10);
+    if (!Number.isFinite(parsed) || parsed <= 0) {
+      ctx.ui.notify(`Uso: /${command} <limite intero positivo>`, "error");
+      return;
+    }
+    limit = parsed;
+    quizEnabled = withQuiz;
+    skill = loadSkill();
+    dirty = [];
+    const n = Math.max(1, Math.trunc(parsed / 20));
+    ctx.ui.setStatus("budget", `${command} ${parsed} · N=${n}`);
+    ctx.ui.notify(
+      withQuiz
+        ? `Budget attivo: ${parsed} righe, ${n} domande a fine turno.`
+        : `Budget lazy attivo: ${parsed} righe, nessun quiz a fine turno.`,
+      "info",
+    );
+  };
+
   pi.registerCommand("budget", {
     description: "Attiva il workflow budget: /budget <limite>",
-    handler: async (args, ctx) => {
-      const parsed = Number.parseInt(args.trim(), 10);
-      if (!Number.isFinite(parsed) || parsed <= 0) {
-        ctx.ui.notify("Uso: /budget <limite intero positivo>", "error");
-        return;
-      }
-      limit = parsed;
-      skill = loadSkill();
-      dirty = [];
-      const n = Math.max(1, Math.trunc(parsed / 20));
-      ctx.ui.setStatus("budget", `budget ${parsed} · N=${n}`);
-      ctx.ui.notify(`Budget attivo: ${parsed} righe, ${n} domande a fine turno.`, "info");
-    },
+    handler: activate("budget", true),
+  });
+
+  pi.registerCommand("budget-lazy", {
+    description: "Attiva il workflow budget senza quiz: /budget-lazy <limite>",
+    handler: activate("budget-lazy", false),
   });
 
   pi.on("before_agent_start", async (event) => {
@@ -139,7 +153,12 @@ export default function budgetExtension(pi: ExtensionAPI) {
   });
 
   pi.on("agent_before_settle", async (_event, ctx) => {
-    if (limit === null || dirty.length === 0) return undefined;
+    if (limit === null) return undefined;
+    if (!quizEnabled) {
+      dirty = [];
+      return undefined;
+    }
+    if (dirty.length === 0) return undefined;
     if (!ctx.hasUI) {
       dirty = [];
       return undefined;
