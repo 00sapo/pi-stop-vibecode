@@ -83,11 +83,12 @@ const quizCtx = {
   cwd: dir,
   hasUI: true,
   signal: new AbortController().signal,
-  sessionManager: { getBranch: () => [] },
+  sessionManager: { getBranch: () => [], getSessionId: () => "sess-1" },
   shutdown() {},
   modelRegistry: {
     find: () => ({ id: "mock" }),
-    complete: async (_m: any, input: any) => {
+    complete: async (_m: any, input: any, options: any) => {
+      if (options?.sessionId !== "sess-1") fail("missing sessionId in model call");
       const text = input.messages[0].content[0].text as string;
       if (text.includes("Genera esattamente")) {
         return {

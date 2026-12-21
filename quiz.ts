@@ -50,7 +50,12 @@ async function callModel(
         },
       ],
     },
-    { signal: ctx.signal, maxTokens, cacheRetention: "none" },
+    {
+      signal: ctx.signal,
+      maxTokens,
+      cacheRetention: "none",
+      sessionId: ctx.sessionManager.getSessionId(),
+    },
   )) as ModelResponse;
   const text = (response.content ?? [])
     .filter((c) => c.type === "text" && typeof c.text === "string")
