@@ -236,7 +236,7 @@ export async function generateQuestions(
   return [{ display: raw, grading: raw }];
 }
 
-async function evaluateAnswer(
+export async function evaluateAnswer(
   ctx: ExtensionContext,
   settings: Settings,
   quiz: Quiz,
