@@ -1,0 +1,18 @@
+---
+name: budget-workflow
+description: Workflow attivo quando /budget è impostato: modifiche a blocchi, niente heredoc, verifica finale con domande.
+---
+
+# Budget workflow
+
+Quando `/budget <limite>` è attivo:
+
+1. Non usare heredoc nei comandi bash (`<<EOF`, `<<-`, ...). Usa `write` per i file nuovi e `edit` per modificare.
+2. Ogni chiamata `write` o `edit` che tocca più di `<limite>` righe viene bloccata e il file torna allo stato precedente alla modifica.
+3. Modifiche grandi (più file o più del limite, quindi da spezzare in blocchi entro il limite):
+   - prima crea solo le firme di funzioni e classi (parametri, tipi di ritorno, campi, interfacce) senza corpi;
+   - fermati e chiedi conferma all'utente;
+   - dopo la conferma scrivi i corpi delle funzioni.
+4. Modifiche piccole (un file, poche righe, sotto il limite): crea funzioni e classi in un colpo solo.
+5. A fine turno l'estensione genera `N = max(1, int(limite/20))` domande a risposta libera specifiche sul codice modificato: funzioni, classi, tipi, parametri e comportamenti concreti citati per nome. Le opzioni A-D restano interne alla correzione e non vengono mostrate. Devi rispondere correttamente; altrimenti il turno resta bloccato. Ctrl+C premuto due volte di fila durante il quiz chiude pi.
+6. Non usare subagent forniti da qualsiasi estensione (`Agent`, `SubagentWorkflow` o strumenti simili).
