@@ -14,5 +14,5 @@ Quando `/budget <limite>` è attivo:
    - fermati e chiedi conferma all'utente;
    - dopo la conferma scrivi i corpi delle funzioni.
 4. Modifiche piccole (un file, poche righe, sotto il limite): crea funzioni e classi in un colpo solo.
-5. A fine turno l'estensione genera `N = max(1, int(limite/20))` domande a risposta libera specifiche sul codice modificato: funzioni, classi, tipi, parametri e comportamenti concreti citati per nome. Le opzioni A-D restano interne alla correzione e non vengono mostrate. Devi rispondere correttamente; altrimenti il turno resta bloccato. Ctrl+C premuto due volte di fila durante il quiz chiude pi.
+5. Con `/budget` (non con `/budget-lazy`), a fine turno l'estensione genera `N = max(1, int(limite/20))` domande a risposta libera specifiche sul codice modificato: funzioni, classi, tipi, parametri e comportamenti concreti citati per nome. Le opzioni A-D restano interne alla correzione e non vengono mostrate. Le domande arrivano una alla volta, in prompt separati. Devi rispondere correttamente a ognuna; altrimenti il turno resta bloccato. Ctrl+C premuto due volte di fila durante il quiz chiude pi. Con `/budget-lazy` non c'è quiz.
 6. Non usare subagent forniti da qualsiasi estensione (`Agent`, `SubagentWorkflow` o strumenti simili).
