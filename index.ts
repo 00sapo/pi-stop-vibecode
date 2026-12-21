@@ -56,6 +56,8 @@ export default function budgetExtension(pi: ExtensionAPI) {
   let quizEnabled = true;
   let skill = "";
   let dirty: ChangeInfo[] = [];
+  let usedLines = 0;
+  const reservedLines = new Map<string, number>();
   const snapshots = new Map<string, Snapshot>();
 
   const activate = (command: string, withQuiz: boolean) => async (args: string, ctx: ExtensionContext) => {
@@ -68,6 +70,8 @@ export default function budgetExtension(pi: ExtensionAPI) {
     quizEnabled = withQuiz;
     skill = loadSkill();
     dirty = [];
+    usedLines = 0;
+    reservedLines.clear();
     const n = Math.max(1, Math.trunc(parsed / 20));
     ctx.ui.setStatus("budget", `${command} ${parsed} · N=${n}`);
     ctx.ui.notify(
@@ -90,6 +94,8 @@ export default function budgetExtension(pi: ExtensionAPI) {
 
   pi.on("before_agent_start", async (event) => {
     if (limit === null) return undefined;
+    usedLines = 0;
+    reservedLines.clear();
     const options = event.systemPromptOptions;
     (options.sections ??= {})["budget-workflow"] = skill;
     return undefined;
@@ -109,41 +115,34 @@ export default function budgetExtension(pi: ExtensionAPI) {
       const snapshot = takeSnapshot(ctx.cwd, input.path);
       if (snapshot) snapshots.set(event.toolCallId, snapshot);
       const lines = countLinesForTool(event.toolName, input);
-      if (lines > limit) {
+      if (usedLines + lines > limit) {
         if (snapshot) restoreSnapshot(snapshot);
         snapshots.delete(event.toolCallId);
         return {
           block: true,
           reason:
-            `BLOCKED: questa chiamata ${event.toolName} tocca ${lines} righe, oltre il budget di ${limit}. ` +
+            `BLOCKED: questa chiamata ${event.toolName} tocca ${lines} righe e porterebbe il totale del turno a ` +
+            `${usedLines + lines}, oltre il budget di ${limit} (già usate ${usedLines}). ` +
             "Il file è stato riportato allo stato precedente alla modifica.",
         };
       }
+      usedLines += lines;
+      reservedLines.set(event.toolCallId, lines);
     }
     return undefined;
   });
 
   pi.on("tool_result", async (event) => {
     if (event.toolName !== "write" && event.toolName !== "edit") return;
-    const snapshot = snapshots.get(event.toolCallId);
     snapshots.delete(event.toolCallId);
+    const reserved = reservedLines.get(event.toolCallId) ?? 0;
+    reservedLines.delete(event.toolCallId);
+    if (event.isError) {
+      usedLines = Math.max(0, usedLines - reserved);
+      return;
+    }
     const input = (event.input ?? {}) as Record<string, unknown>;
     const lines = countLinesForTool(event.toolName, input);
-    if (limit !== null && !event.isError && lines > limit && snapshot) {
-      restoreSnapshot(snapshot);
-      return {
-        isError: true,
-        content: [
-          {
-            type: "text",
-            text:
-              `BLOCKED: la modifica tocca ${lines} righe, oltre il budget di ${limit}. ` +
-              "Il file è stato riportato allo stato precedente alla modifica.",
-          },
-        ],
-      };
-    }
-    if (event.isError) return;
     dirty.push({
       tool: event.toolName,
       path: typeof input.path === "string" ? input.path : "?",

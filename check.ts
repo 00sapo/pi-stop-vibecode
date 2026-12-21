@@ -76,6 +76,18 @@ const edits = Array.from({ length: 41 }, (_, i) => ({ oldText: `old${i}`, newTex
 if (!(await fire("tool_call", { toolName: "edit", toolCallId: "t4", input: { path: "a.ts", edits } }))?.block) fail("big edit allowed");
 if (readFileSync(p, "utf8") !== "old\n") fail("blocked edit changed file");
 
+// cumulative budget: 2+30=32 used, next 10 would exceed 40 and is blocked
+const lines = (n: number) => Array.from({ length: n }, (_, i) => `l${i}`).join("\n") + "\n";
+if ((await fire("tool_call", { toolName: "write", toolCallId: "t4b", input: { path: "c.ts", content: lines(30) } }))?.block) fail("30-line write blocked");
+await fire("tool_result", { toolName: "write", toolCallId: "t4b", input: { path: "c.ts", content: lines(30) }, isError: false });
+if (!(await fire("tool_call", { toolName: "write", toolCallId: "t4c", input: { path: "d.ts", content: lines(10) } }))?.block) fail("cumulative budget not enforced");
+if (existsSync(join(dir, "d.ts"))) fail("blocked cumulative write created file");
+// new turn resets budget
+ev = { systemPromptOptions: {} as any };
+await fire("before_agent_start", ev);
+if ((await fire("tool_call", { toolName: "write", toolCallId: "t4d", input: { path: "d.ts", content: lines(10) } }))?.block) fail("budget not reset on new turn");
+await fire("tool_result", { toolName: "write", toolCallId: "t4d", input: { path: "d.ts", content: lines(10) }, isError: false });
+
 // Quiz: blocks until a correct answer; replays on wrong answer
 let prompts = 0;
 const evalAnswers: string[] = [];
