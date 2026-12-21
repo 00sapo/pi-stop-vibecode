@@ -3,6 +3,10 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
+  "scripts": {
+    "check": "node check.ts",
+    "check:live": "node check-live.ts"
+  },
   "pi": {
     "extensions": [
       "./index.ts"
