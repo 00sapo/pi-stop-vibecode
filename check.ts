@@ -44,7 +44,7 @@ if (await fire("tool_call", { toolName: "Agent", toolCallId: "t0b", input: {} })
 // /budget 40
 await commands.get("budget")!("40", { ui });
 if (!statuses.at(-1)?.includes("N=2")) fail("wrong status");
-if (!notes.at(-1)?.includes("Budget attivo: 40 righe, 2 domande")) fail("wrong notify");
+if (!notes.at(-1)?.includes("Budget active: 40 lines, 2 questions")) fail("wrong notify");
 if (!loadSkill().includes("Budget workflow")) fail("loadSkill");
 
 // skill injected after /budget (also when sections missing on options)
@@ -105,7 +105,7 @@ const quizCtx = {
     complete: async (_m: any, input: any, options: any) => {
       if (options?.sessionId !== "sess-1") fail("missing sessionId in model call");
       const text = input.messages[0].content[0].text as string;
-      if (text.includes("Genera esattamente")) {
+      if (text.includes("Generate exactly")) {
         await generationGate;
         return {
           content: [{
@@ -121,7 +121,7 @@ const quizCtx = {
           }],
         };
       }
-      const answer = text.split("Risposta libera dell'utente:\n")[1]?.trim() ?? "";
+      const answer = text.split("User's free-form answer:\n")[1]?.trim() ?? "";
       evalAnswers.push(answer);
       return { content: [{ type: "text", text: JSON.stringify({ correct: answer === "corretta", feedback: "mock" }) }] };
     },
@@ -144,7 +144,7 @@ const quizCtx = {
           closed = true;
           resolve(value);
         });
-        if (comp.render(80).join("\n").includes("generazione domande")) sawLoading = true;
+        if (comp.render(80).join("\n").includes("generating questions")) sawLoading = true;
         comp.handleInput("x");
         comp.handleInput("\r");
         if (evalAnswers.length !== 0) fail("input during loading was not blocked");
@@ -153,7 +153,7 @@ const quizCtx = {
         tick = () => {
           if (closed) return;
           const screen = comp.render(80).join("\n");
-          if (screen.includes("Invio invia · Esc annulla") && answerIdx < scripted.length) {
+          if (screen.includes("Enter submits · Esc cancels") && answerIdx < scripted.length) {
             const answer = scripted[answerIdx++];
             for (const ch of answer) comp.handleInput(ch);
             comp.handleInput("\r");
@@ -174,7 +174,7 @@ if (evalAnswers.join(",") !== "sbagliata,corretta,corretta") fail(`unexpected an
 if (!commands.has("budget-lazy")) fail("missing /budget-lazy command");
 await commands.get("budget-lazy")!("40", { ui });
 if (!statuses.at(-1)?.includes("budget-lazy 40")) fail("wrong lazy status");
-if (!notes.at(-1)?.includes("nessun quiz")) fail("wrong lazy notify");
+if (!notes.at(-1)?.includes("no quiz")) fail("wrong lazy notify");
 if (!(await fire("tool_call", { toolName: "bash", toolCallId: "t5", input: { command: "cat <<EOF\nhi\nEOF" } }))?.block) fail("heredoc allowed in lazy mode");
 await fire("tool_call", { toolName: "write", toolCallId: "t6", input: { path: "b.ts", content: "x\n" } });
 await fire("tool_result", { toolName: "write", toolCallId: "t6", input: { path: "b.ts", content: "x\n" }, isError: false });

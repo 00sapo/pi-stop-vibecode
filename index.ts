@@ -6,11 +6,11 @@ import { runQuiz, type ChangeInfo } from "./quiz.ts";
 import { restoreSnapshot, takeSnapshot, type Snapshot } from "./snapshot.ts";
 
 const HEREDOC_REASON =
-  "BLOCKED: gli heredoc (<<) sono disabilitati. Non usare heredoc o script inline per " +
-  "scrivere/modificare file: usa `write` per i file nuovi, o `read` + `edit` per modificare.";
+  "BLOCKED: heredocs (<<) are disabled. Do not use heredocs or inline scripts to " +
+  "write/modify files: use `write` for new files, or `read` + `edit` to edit.";
 
 const SUBAGENT_REASON =
-  "BLOCKED: il workflow budget non ammette subagent (Agent, SubagentWorkflow o simili).";
+  "BLOCKED: the budget workflow does not allow subagents (Agent, SubagentWorkflow, or similar).";
 
 function isSubagentTool(toolName: string): boolean {
   return /^(?:agent|.*subagent.*)$/i.test(toolName);
@@ -27,7 +27,7 @@ function changeCode(toolName: string, input: Record<string, unknown>): string {
         const e = (edit ?? {}) as { oldText?: unknown; newText?: unknown };
         const oldText = typeof e.oldText === "string" ? e.oldText : "";
         const newText = typeof e.newText === "string" ? e.newText : "";
-        return `--- prima\n${oldText}\n+++ dopo\n${newText}`;
+        return `--- before\n${oldText}\n+++ after\n${newText}`;
       })
       .join("\n\n");
   }
@@ -63,7 +63,7 @@ export default function budgetExtension(pi: ExtensionAPI) {
   const activate = (command: string, withQuiz: boolean) => async (args: string, ctx: ExtensionContext) => {
     const parsed = Number.parseInt(args.trim(), 10);
     if (!Number.isFinite(parsed) || parsed <= 0) {
-      ctx.ui.notify(`Uso: /${command} <limite intero positivo>`, "error");
+      ctx.ui.notify(`Usage: /${command} <positive integer limit>`, "error");
       return;
     }
     limit = parsed;
@@ -76,19 +76,19 @@ export default function budgetExtension(pi: ExtensionAPI) {
     ctx.ui.setStatus("budget", `${command} ${parsed} · N=${n}`);
     ctx.ui.notify(
       withQuiz
-        ? `Budget attivo: ${parsed} righe, ${n} domande a fine turno.`
-        : `Budget lazy attivo: ${parsed} righe, nessun quiz a fine turno.`,
+        ? `Budget active: ${parsed} lines, ${n} questions at end of turn.`
+        : `Budget lazy active: ${parsed} lines, no quiz at end of turn.`,
       "info",
     );
   };
 
   pi.registerCommand("budget", {
-    description: "Attiva il workflow budget: /budget <limite>",
+    description: "Enable the budget workflow: /budget <limit>",
     handler: activate("budget", true),
   });
 
   pi.registerCommand("budget-lazy", {
-    description: "Attiva il workflow budget senza quiz: /budget-lazy <limite>",
+    description: "Enable the budget workflow without quiz: /budget-lazy <limit>",
     handler: activate("budget-lazy", false),
   });
 
@@ -121,9 +121,9 @@ export default function budgetExtension(pi: ExtensionAPI) {
         return {
           block: true,
           reason:
-            `BLOCKED: questa chiamata ${event.toolName} tocca ${lines} righe e porterebbe il totale del turno a ` +
-            `${usedLines + lines}, oltre il budget di ${limit} (già usate ${usedLines}). ` +
-            "Il file è stato riportato allo stato precedente alla modifica.",
+            `BLOCKED: this ${event.toolName} call touches ${lines} lines and would bring the turn total to ` +
+            `${usedLines + lines}, over the budget of ${limit} (${usedLines} already used). ` +
+            "The file has been restored to its state before the change.",
         };
       }
       usedLines += lines;
@@ -167,7 +167,7 @@ export default function budgetExtension(pi: ExtensionAPI) {
     try {
       await runQuiz(ctx, limit, changes, lastAssistantText(ctx));
     } catch (err) {
-      ctx.ui.notify(`Budget: verifica fallita: ${String(err)}`, "error");
+      ctx.ui.notify(`Budget: quiz failed: ${String(err)}`, "error");
     }
     return undefined;
   });

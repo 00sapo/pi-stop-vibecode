@@ -20,14 +20,14 @@ interface ModelResponse {
 
 function resolveModel(ctx: ExtensionContext, spec: string | undefined): Model {
   if (!spec) {
-    if (!ctx.model) throw new Error("nessun modello corrente disponibile");
+    if (!ctx.model) throw new Error("no current model available");
     return ctx.model;
   }
   const idx = spec.indexOf("/");
   const provider = idx > 0 ? spec.slice(0, idx) : "";
   const id = idx > 0 ? spec.slice(idx + 1) : spec;
   const model = ctx.modelRegistry.find(provider, id);
-  if (!model) throw new Error(`modello non trovato: ${spec}`);
+  if (!model) throw new Error(`model not found: ${spec}`);
   return model;
 }
 
@@ -66,28 +66,18 @@ async function callModel(
     const parts: string[] = [];
     if (response.stopReason) parts.push(`stopReason=${response.stopReason}`);
     if (response.errorMessage) parts.push(response.errorMessage);
-    throw new Error(`risposta vuota dal modello${parts.length ? ` (${parts.join(", ")})` : ""}`);
+    throw new Error(`empty response from model${parts.length ? ` (${parts.join(", ")})` : ""}`);
   }
   return text;
 }
 
 const QUESTION_SYSTEM =
-  "Sei un esaminatore universitario di programmazione. Ricevi le modifiche appena fatte e il codice " +
-  "attuale dei file toccati. Genera esattamente N domande a risposta multipla (4 opzioni A-D, una sola " +
-  "corretta) SPECIFICHE per il codice fornito. Regole: ogni domanda deve riguardare un elemento concreto " +
-  "e nominato del codice (funzione, classe, metodo, tipo, campo, costante, ramo, condizione, valore di " +
-  "ritorno, caso limite) e citare gli identificatori esatti presenti nel codice; le domande devono essere " +
-  "verificabili leggendo il codice e non banali; vieta domande generiche tipo 'spiega l'architettura della " +
-  "modifica' o 'spiega il meccanismo poco chiaro'; alterna domande su firma/tipi e domande su comportamento. " +
-  "Rispondi SOLO con JSON valido, senza markdown, in questo formato: " +
-  '{"questions":[{"question":"...","options":["A) ...","B) ...","C) ...","D) ..."],' +
-  '"answer":"A","explanation":"..."}]}';
+  "You are a university programming examiner. You receive the changes just made and the current code of the touched files. Generate exactly N multiple-choice questions (4 options A-D, only one correct) SPECIFIC to the given code. Rules: every question must be about a concrete, named element of the code (function, class, method, type, field, constant, branch, condition, return value, edge case) and cite the exact identifiers present in the code; questions must be verifiable by reading the code and non-trivial; do not ask generic questions such as 'explain the architecture of the change' or 'explain the unclear mechanism'; alternate questions about signatures/types and questions about behavior. Write questions, options and explanations in English. Respond ONLY with valid JSON, no markdown, in this format: " +
+  '{"questions":[{"question":"...","options":["A) ...","B) ...","C) ...","D) ..."],"answer":"A","explanation":"..."}]}';
 
 const EVAL_SYSTEM =
-  "Valuti la risposta libera di un utente a domande su una modifica di codice. Hai le domande, le opzioni, " +
-  "la risposta corretta e la spiegazione. Considera corretta la risposta se dimostra la conoscenza richiesta, " +
-  "anche se non indica la lettera. Rispondi solo con JSON: " +
-  '{"correct": true|false, "feedback": "breve spiegazione in italiano"}';
+  "You grade a user's free-form answer to questions about a code change. You have the questions, the options, the correct answer and the explanation. Consider the answer correct if it shows the required knowledge, even if it does not name the letter. Write the feedback in English. Respond only with JSON: " +
+  '{"correct": true|false, "feedback": "brief explanation in English"}';
 
 export interface Quiz {
   display: string;
@@ -96,7 +86,7 @@ export interface Quiz {
 
 function clip(text: string, max: number): string {
   if (text.length <= max) return text;
-  return `${text.slice(0, max)}\n[... troncato]`;
+  return `${text.slice(0, max)}\n[... truncated]`;
 }
 
 function buildCodeContext(
@@ -109,22 +99,22 @@ function buildCodeContext(
   let total = 0;
 
   for (const change of changes) {
-    const header = `### ${change.tool}: ${change.path} (${change.lines} righe)`;
+    const header = `### ${change.tool}: ${change.path} (${change.lines} lines)`;
     const block: string[] = [header];
-    if (change.code) block.push(`Modifica:\n${clip(change.code, 4000)}`);
+    if (change.code) block.push(`Change:\n${clip(change.code, 4000)}`);
     if (!fullFiles.has(change.path)) {
       fullFiles.add(change.path);
       try {
         const abs = resolve(ctx.cwd, change.path);
         const content = readFileSync(abs, "utf8");
-        block.push(`Contenuto attuale del file:\n${clip(content, 8000)}`);
+        block.push(`Current file content:\n${clip(content, 8000)}`);
       } catch {
-        // file non leggibile: resta la modifica
+        // unreadable file: keep the change
       }
     }
     const text = block.join("\n");
     if (total + text.length > 24000) {
-      parts.push("### (altre modifiche omesse per spazio)");
+      parts.push("### (other changes omitted for space)");
       break;
     }
     parts.push(text);
@@ -132,7 +122,7 @@ function buildCodeContext(
   }
 
   if (lastAssistantText.trim()) {
-    parts.push(`### Ultima risposta dell'assistente\n${clip(lastAssistantText.trim(), 4000)}`);
+    parts.push(`### Last assistant response\n${clip(lastAssistantText.trim(), 4000)}`);
   }
   return parts.join("\n\n");
 }
@@ -182,19 +172,15 @@ function fallbackQuestions(n: number, changes: ChangeInfo[], codeContext: string
   while ((match = re.exec(codeContext)) !== null && names.size < 12) names.add(match[1]);
   const symbolList = [...names];
   const files = [...new Set(changes.map((c) => c.path))];
-  const file = files[0] ?? "il file modificato";
+  const file = files[0] ?? "the modified file";
   const pool: string[] = [];
   for (const name of symbolList) {
     pool.push(
-      `Quali sono la firma (parametri e tipo di ritorno) e il comportamento di \`${name}\` in \`${file}\`?`,
+      `What are the signature (parameters and return type) and behavior of \`${name}\` in \`${file}\`?`,
     );
     if (pool.length >= n) break;
   }
-  const extras = [
-    `In \`${file}\`, quali funzioni o classi sono state aggiunte o modificate? Riporta i loro nomi e le firme.`,
-    `In \`${file}\`, descrivi un ramo o caso limite del codice modificato e indica l'identificatore coinvolto.`,
-    `Quali tipi di dato compaiono nelle signature del codice modificato in \`${file}\`? Cita i nomi esatti.`,
-  ];
+  const extras = [`In \`${file}\`, which functions or classes were added or modified? Report their names and signatures.`, `In \`${file}\`, describe a branch or edge case of the modified code and name the identifier involved.`, `Which data types appear in the signatures of the modified code in \`${file}\`? Cite the exact names.`];
   for (const extra of extras) {
     if (pool.length >= n) break;
     pool.push(extra);
@@ -219,12 +205,10 @@ export async function generateQuestions(
   const codeContext = buildCodeContext(ctx, changes, lastAssistantText);
   const model = resolveModel(ctx, settings.questionModel);
   const changeList = changes
-    .map((c) => `- ${c.tool}: ${c.path} (${c.lines} righe)`)
+    .map((c) => `- ${c.tool}: ${c.path} (${c.lines} lines)`)
     .join("\n");
   const userText =
-    `Genera esattamente ${n} domande a risposta multipla specifiche sul codice seguente.\n\n` +
-    `Modifiche:\n${changeList}\n\n` +
-    `Codice:\n${codeContext}`;
+    `Generate exactly ${n} multiple-choice questions specific to the following code.\n\n` + `Changes:\n${changeList}\n\n` + `Code:\n${codeContext}`;
 
   const raw = await callModel(ctx, model, QUESTION_SYSTEM, userText, 8192);
   const parsed = parseQuestions(raw, n);
@@ -247,7 +231,7 @@ export async function evaluateAnswer(
     ctx,
     model,
     EVAL_SYSTEM,
-    `Domande e chiave di correzione:\n${quiz.grading}\n\nRisposta libera dell'utente:\n${answer}`,
+    `Questions and answer key:\n${quiz.grading}\n\nUser's free-form answer:\n${answer}`,
     4096,
   );
   const match = text.match(/\{[\s\S]*\}/);
@@ -259,10 +243,10 @@ export async function evaluateAnswer(
         feedback: typeof parsed.feedback === "string" ? parsed.feedback : "",
       };
     } catch {
-      // fallback sotto
+      // fallback below
     }
   }
-  const correct = /\b(correct|corretto|ok)\b/i.test(text) && !/\b(incorrect|scorretto)\b/i.test(text);
+  const correct = /\b(correct|ok)\b/i.test(text) && !/\b(incorrect|wrong)\b/i.test(text);
   return { correct, feedback: text };
 }
 
@@ -312,7 +296,7 @@ export async function runQuiz(
       try {
         questions = await generateQuestions(ctx, settings, n, changes, lastAssistantText);
       } catch (err) {
-        ctx.ui.notify(`Budget: generazione domande fallita (${String(err)}).`, "error");
+        ctx.ui.notify(`Budget: question generation failed (${String(err)}).`, "error");
         const codeContext = buildCodeContext(ctx, changes, lastAssistantText);
         const fallback = fallbackQuestions(n, changes, codeContext);
         questions = fallback.map((q) => ({ display: q, grading: q }));
@@ -338,7 +322,7 @@ export async function runQuiz(
         if (verdict.correct) {
           const last = index === questions.length - 1;
           ctx.ui.notify(
-            last ? "Risposta corretta. Turno sbloccato." : `Risposta corretta (${index + 1}/${questions.length}).`,
+            last ? "Correct answer. Turn unblocked." : `Correct answer (${index + 1}/${questions.length}).`,
             "info",
           );
           if (last) {
@@ -349,7 +333,7 @@ export async function runQuiz(
           value = "";
         } else {
           const why = verdict.feedback ? `: ${verdict.feedback}` : "";
-          warning = `Risposta non corretta${why}. Riprova.`;
+          warning = `Wrong answer${why}. Try again.`;
           ctx.ui.notify(warning, "warning");
           value = "";
         }
@@ -358,7 +342,7 @@ export async function runQuiz(
           done({ type: "done" });
           return;
         }
-        warning = `Valutazione fallita (${String(err)}). Riprova.`;
+        warning = `Evaluation failed (${String(err)}). Try again.`;
         ctx.ui.notify(warning, "error");
         value = "";
       }
@@ -373,14 +357,14 @@ export async function runQuiz(
         const lines: string[] = [];
         const quiz = questions[index];
         const title = quiz
-          ? `Budget check (domanda ${index + 1} di ${questions.length}) — rispondi in modo completo:\n\n${quiz.display}`
-          : "Budget check — generazione domande...";
+          ? `Budget check (question ${index + 1} of ${questions.length}) — answer in full:\n\n${quiz.display}`
+          : "Budget check — generating questions...";
         for (const raw of title.split("\n")) {
           for (const wrapped of wrapLine(raw, safeWidth)) lines.push(wrapped);
         }
         lines.push("");
-        if (phase === "evaluating") lines.push(theme.fg("dim", "Valutazione in corso..."));
-        else if (phase === "loading") lines.push(theme.fg("dim", "Attendi, preparo le domande..."));
+        if (phase === "evaluating") lines.push(theme.fg("dim", "Evaluating..."));
+        else if (phase === "loading") lines.push(theme.fg("dim", "Please wait, preparing questions..."));
         else {
           const shown = value === "" ? theme.fg("dim", "...") : value;
           for (const wrapped of wrapLine(`> ${shown}█`, safeWidth)) lines.push(wrapped);
@@ -388,8 +372,8 @@ export async function runQuiz(
         if (warning) for (const wrapped of wrapLine(warning, safeWidth)) lines.push(wrapped);
         lines.push("");
         const hint = ctrlCArmed
-          ? "Premi Ctrl+C di nuovo per uscire da pi."
-          : "Invio invia · Esc annulla · Ctrl+C due volte esce";
+          ? "Press Ctrl+C again to exit pi."
+          : "Enter submits · Esc cancels · double Ctrl+C exits";
         lines.push(theme.fg("dim", hint));
         cachedWidth = width;
         cachedLines = lines;
@@ -414,7 +398,7 @@ export async function runQuiz(
           return;
         }
         if (data === "\x1b" || keybindings.matches(data, "tui.select.cancel")) {
-          warning = "Devi rispondere correttamente per terminare il turno.";
+          warning = "You must answer correctly to end the turn.";
           ctx.ui.notify(warning, "warning");
           refresh();
           return;
