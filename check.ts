@@ -56,7 +56,7 @@ if (section !== loadSkill()) fail("injected skill differs from file");
 
 // heredoc and subagents blocked
 if (!(await fire("tool_call", { toolName: "bash", toolCallId: "t1", input: { command: "cat <<EOF\nhi\nEOF" } }))?.block) fail("heredoc allowed");
-for (const toolName of ["Agent", "SubagentWorkflow", "subagent", "MySubagentTool"]) {
+for (const toolName of ["Agent", "SubagentWorkflow", "subagent", "MySubagentTool", "codemode"]) {
   if (!(await fire("tool_call", { toolName, toolCallId: "t1b", input: {} }))?.block) fail(`${toolName} allowed`);
 }
 
