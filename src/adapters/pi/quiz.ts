@@ -1,5 +1,5 @@
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { Editor, type EditorTheme, Key, matchesKey, wrapTextWithAnsi } from "@earendil-works/pi-tui";
+import { Editor, type EditorTheme, Key, matchesKey, visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
 import { loadSettings } from "../../core/config.ts";
 import {
   evaluateAnswer,
@@ -88,10 +88,18 @@ export async function runQuiz(
       let phase: "loading" | "asking" | "evaluating" = "loading";
       let lastCtrlC = 0;
       let ctrlCArmed = false;
+      let closed = false;
       const refresh = () => tui.requestRender();
+      const finish = (result: QuizDone) => {
+        if (closed) return;
+        closed = true;
+        ctx.signal?.removeEventListener("abort", abort);
+        done(result);
+      };
+      const abort = () => finish({ type: "done" });
 
       const editorTheme: EditorTheme = {
-        borderColor: (s) => theme.fg("accent", s),
+        borderColor: (s) => theme.fg("muted", s),
         selectList: {
           selectedPrefix: (t) => theme.fg("accent", t),
           selectedText: (t) => theme.fg("accent", t),
@@ -110,10 +118,7 @@ export async function runQuiz(
         refresh();
         try {
           const verdict = await evaluateAnswer(piQuizModel(ctx, settings.evaluatorModel), quiz, answer);
-          if (ctx.signal?.aborted) {
-            done({ type: "done" });
-            return;
-          }
+          if (closed) return;
           if (verdict.correct) {
             const last = index === questions.length - 1;
             ctx.ui.notify(
@@ -121,7 +126,7 @@ export async function runQuiz(
               "info",
             );
             if (last) {
-              done({ type: "done" });
+              finish({ type: "done" });
               return;
             }
             index += 1;
@@ -133,10 +138,7 @@ export async function runQuiz(
             editor.setText("");
           }
         } catch (err) {
-          if (ctx.signal?.aborted) {
-            done({ type: "done" });
-            return;
-          }
+          if (closed) return;
           warning = `Evaluation failed (${String(err)}). Try again.`;
           ctx.ui.notify(warning, "error");
           editor.setText("");
@@ -161,43 +163,61 @@ export async function runQuiz(
             lastAssistantText,
           );
         } catch (err) {
+          if (closed) return;
           ctx.ui.notify(`Budget: question generation failed (${String(err)}).`, "error");
           questions = fallbackQuiz(ctx.cwd, n, changes, lastAssistantText);
         }
-        if (ctx.signal?.aborted) {
-          done({ type: "done" });
-          return;
-        }
+        if (closed) return;
         phase = "asking";
         refresh();
       };
-      void start();
+      if (ctx.signal?.aborted) abort();
+      else {
+        ctx.signal?.addEventListener("abort", abort, { once: true });
+        void start();
+      }
 
       return {
+        get focused() { return editor.focused; },
+        set focused(value: boolean) { editor.focused = value; },
         render(width: number): string[] {
-          const lines: string[] = [];
+          const border = theme.fg("accent", "─".repeat(width));
+          const lines = [border];
+          const add = (text: string) => lines.push(...wrapTextWithAnsi(text, width));
           const quiz = questions[index];
-          const title = quiz
-            ? `Budget check (question ${index + 1} of ${questions.length}) — answer in full:\n\n${quiz.display}`
-            : "Budget check — generating questions...";
-          lines.push(...wrapTextWithAnsi(title, Math.max(20, width)));
+          add(theme.fg("accent", theme.bold("Budget quiz")));
+          if (quiz) {
+            add(theme.fg("muted", `Question ${index + 1} of ${questions.length}`));
+            if (questions.length > 1) {
+              const tabs = questions.map((_, i) => {
+                const label = i < index ? ` ✓ Q${i + 1} ` : ` □ Q${i + 1} `;
+                return i === index ? theme.bg("selectedBg", theme.fg("text", label))
+                  : theme.fg(i < index ? "success" : "muted", label);
+              }).join(" ");
+              if (visibleWidth(tabs) <= width) lines.push(tabs);
+            }
+            lines.push("");
+            add(theme.fg("text", quiz.display));
+          }
           lines.push("");
-          if (phase === "evaluating") lines.push(theme.fg("dim", "Evaluating..."));
-          else if (phase === "loading") lines.push(theme.fg("dim", "Please wait, preparing questions..."));
-          else lines.push(...editor.render(width));
-          if (warning) lines.push(...wrapTextWithAnsi(warning, Math.max(20, width)));
-          lines.push("");
-          const hint = ctrlCArmed
-            ? "Press Ctrl+C again to exit pi."
-            : "Enter submits · Esc cancels · double Ctrl+C exits";
-          lines.push(theme.fg("dim", hint));
+          if (phase === "loading") add(theme.fg("dim", "Generating questions…"));
+          else if (phase === "evaluating") add(theme.fg("dim", "Evaluating your answer…"));
+          else {
+            add(theme.fg("accent", "Your answer"));
+            lines.push(...editor.render(width));
+          }
+          if (warning) add(theme.fg("warning", warning));
+          lines.push(border);
+          if (ctrlCArmed) add(theme.fg("dim", "Press Ctrl+C again to exit Pi."));
+          else if (phase === "asking") add(theme.fg("dim", "Enter submits · Ctrl+C twice exits"));
           return lines;
         },
         handleInput(data: string): void {
+          if (closed) return;
           if (matchesKey(data, Key.ctrl("c")) || keybindings.matches(data, "app.clear")) {
             const now = Date.now();
-            if (now - lastCtrlC < 1000) {
-              done({ type: "exit" });
+            if (ctrlCArmed && now - lastCtrlC < 1000) {
+              finish({ type: "exit" });
               return;
             }
             lastCtrlC = now;

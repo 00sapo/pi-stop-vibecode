@@ -1,12 +1,16 @@
 import { mkdtempSync, readFileSync, writeFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { deepEqual, ok } from "node:assert/strict";
+import { visibleWidth } from "@earendil-works/pi-tui";
 import budgetExtension from "../src/adapters/pi/index.ts";
 import { loadSkill } from "../src/core/config.ts";
 
 const handlers = new Map<string, Function[]>();
 const commands = new Map<string, Function>();
+const events: Array<{ name: string; data: unknown }> = [];
 const pi = {
+  events: { emit(name: string, data: unknown) { events.push({ name, data }); } },
   registerCommand(name: string, opts: { handler: Function }) {
     commands.set(name, opts.handler);
   },
@@ -113,8 +117,7 @@ const quizCtx = {
             text: JSON.stringify({
               questions: Array.from({ length: 2 }, (_, i) => ({
                 question: `Q${i + 1} su countLinesForTool?`,
-                options: ["A) 1", "B) 2", "C) 3", "D) 4"],
-                answer: "A",
+                answer: "expected answer, not shown to the user",
                 explanation: "mock",
               })),
             }),
@@ -129,13 +132,16 @@ const quizCtx = {
   ui: {
     notify(msg: string, kind?: string) { notes.push(`${kind}:${msg}`); },
     setStatus() {},
-    custom(factory: any) {
+    custom(factory: any, options: any) {
       prompts += 1;
+      deepEqual(events, [{ name: "herdr:blocked", data: { active: true, label: "Budget quiz" } }]);
+      deepEqual(options.blocked, { kind: "question", message: "Waiting for your answer" });
       return new Promise((resolve) => {
         let closed = false;
         let tick = () => {};
         const tui = { requestRender() { setImmediate(() => tick()); }, terminal: { rows: 40, columns: 80 } };
-        const theme = { fg: (_k: string, s: string) => s };
+        const color = (_k: string, s: string) => s;
+        const theme = { fg: color, bg: color, bold: (s: string) => s };
         const keybindings = {
           matches: (data: string, id: string) =>
             (id === "tui.input.submit" && data === "\r") || (id === "app.clear" && data === "\x03"),
@@ -144,7 +150,8 @@ const quizCtx = {
           closed = true;
           resolve(value);
         });
-        if (comp.render(80).join("\n").includes("generating questions")) sawLoading = true;
+        comp.focused = true;
+        if (comp.render(80).join("\n").includes("Generating questions")) sawLoading = true;
         comp.handleInput("x");
         comp.handleInput("\r");
         if (evalAnswers.length !== 0) fail("input during loading was not blocked");
@@ -153,7 +160,14 @@ const quizCtx = {
         tick = () => {
           if (closed) return;
           const screen = comp.render(80).join("\n");
-          if (screen.includes("Enter submits · Esc cancels") && answerIdx < scripted.length) {
+          if (screen.includes("Enter submits") && answerIdx < scripted.length) {
+            ok(screen.startsWith("─"));
+            ok(screen.includes("Budget quiz") && screen.includes("Your answer"));
+            ok(!screen.includes("expected answer, not shown to the user"));
+            ok(comp.render(16).every((line: string) => visibleWidth(line) <= 16));
+            if (answerIdx === 0) ok(screen.includes("Question 1 of 2") && screen.includes("□ Q1"));
+            if (answerIdx === 1) ok(screen.includes("Wrong answer") && screen.includes("Question 1 of 2"));
+            if (answerIdx === 2) ok(screen.includes("Question 2 of 2") && screen.includes("✓ Q1"));
             const answer = scripted[answerIdx++];
             for (const ch of answer) comp.handleInput(ch);
             comp.handleInput("\r");
@@ -169,6 +183,35 @@ await fire("agent_before_settle", {}, quizCtx);
 if (prompts !== 1) fail(`quiz should use one persistent screen, got ${prompts}`);
 if (!sawLoading) fail("loading screen not shown before questions");
 if (evalAnswers.join(",") !== "sbagliata,corretta,corretta") fail(`unexpected answers ${evalAnswers}`);
+const blockedCycle = [
+  { name: "herdr:blocked", data: { active: true, label: "Budget quiz" } },
+  { name: "herdr:blocked", data: { active: false } },
+];
+deepEqual(events.splice(0), blockedCycle);
+
+await fire("tool_result", { toolName: "write", toolCallId: "quiz-ui-fails", input: { path: "b.ts", content: "line\n" }, isError: false });
+await fire("agent_before_settle", {}, {
+  ...quizCtx,
+  ui: { ...quizCtx.ui, custom: async () => { throw new Error("UI unavailable"); } },
+});
+ok(notes.at(-1)?.includes("UI unavailable"));
+deepEqual(events.splice(0), blockedCycle);
+
+const cancel = new AbortController();
+await fire("tool_result", { toolName: "write", toolCallId: "quiz-abort", input: { path: "b.ts", content: "line\n" }, isError: false });
+await fire("agent_before_settle", {}, {
+  ...quizCtx,
+  signal: cancel.signal,
+  modelRegistry: { ...quizCtx.modelRegistry, complete: () => new Promise(() => {}) },
+  ui: {
+    ...quizCtx.ui,
+    custom: (factory: Function) => new Promise((resolve) => {
+      factory({ requestRender() {} }, { fg: (_key: string, value: string) => value }, {}, resolve);
+      cancel.abort();
+    }),
+  },
+});
+deepEqual(events.splice(0), blockedCycle);
 
 // /budget-lazy: enforces budget but skips quiz at settle
 if (!commands.has("budget-lazy")) fail("missing /budget-lazy command");
@@ -180,5 +223,6 @@ await fire("tool_call", { toolName: "write", toolCallId: "t6", input: { path: "b
 await fire("tool_result", { toolName: "write", toolCallId: "t6", input: { path: "b.ts", content: "x\n" }, isError: false });
 await fire("agent_before_settle", {}, { ...quizCtx, modelRegistry: { find: () => fail("lazy mode called model for questions"), complete: () => fail("lazy mode called model") } });
 if (prompts !== 1) fail("lazy mode should not prompt");
+deepEqual(events, []);
 
 console.log("all checks passed");
