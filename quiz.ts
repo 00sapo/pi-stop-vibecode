@@ -72,11 +72,11 @@ async function callModel(
 }
 
 const QUESTION_SYSTEM =
-  "You are a university programming examiner. You receive the changes just made and the current code of the touched files. Generate exactly N multiple-choice questions (4 options A-D, only one correct) SPECIFIC to the given code. Rules: every question must be about a concrete, named element of the code (function, class, method, type, field, constant, branch, condition, return value, edge case) and cite the exact identifiers present in the code; questions must be verifiable by reading the code and non-trivial; do not ask generic questions such as 'explain the architecture of the change' or 'explain the unclear mechanism'; alternate questions about signatures/types and questions about behavior. Write questions, options and explanations in English. Respond ONLY with valid JSON, no markdown, in this format: " +
-  '{"questions":[{"question":"...","options":["A) ...","B) ...","C) ...","D) ..."],"answer":"A","explanation":"..."}]}';
+  "You are a university programming examiner. You receive the changes just made and the current code of the touched files. Generate exactly N open-answer questions SPECIFIC to the given code. Rules: every question must be about a concrete, named element of the code (function, class, method, type, field, constant, branch, condition, return value, edge case) and cite the exact identifiers present in the code; questions must be verifiable by reading the code and non-trivial; do not ask generic questions such as 'explain the architecture of the change' or 'explain the unclear mechanism'; alternate questions about signatures/types and questions about behavior. Write questions, options and explanations in plain non-technical language, understandable by anyone. Respond ONLY with valid JSON, no markdown, in this format: " +
+  '{"questions":[{"question":"...", "answer":"...","explanation":"..."}]}';
 
 const EVAL_SYSTEM =
-  "You grade a user's free-form answer to questions about a code change. You have the questions, the options, the correct answer and the explanation. Consider the answer correct if it shows the required knowledge, even if it does not name the letter. Write the feedback in English. Respond only with JSON: " +
+  "You grade a user's free-form answer to questions about a code change. You have the questions, the correct answer and the explanation. Consider the answer correct if it shows the required knowledge, even if it is not identical to the question. Write the feedback in plain simple non-technical English. Respond only with JSON: " +
   '{"correct": true|false, "feedback": "brief explanation in English"}';
 
 export interface Quiz {
@@ -129,8 +129,7 @@ function buildCodeContext(
 
 interface ParsedQuestion {
   question: string;
-  options: string[];
-  answer?: string;
+  answer: string;
   explanation?: string;
 }
 
@@ -150,14 +149,10 @@ function parseQuestions(text: string, n: number): ParsedQuestion[] | null {
   for (const item of raw) {
     const q = (item ?? {}) as Record<string, unknown>;
     if (typeof q.question !== "string" || !q.question.trim()) continue;
-    const opts = Array.isArray(q.options)
-      ? q.options.filter((o): o is string => typeof o === "string" && o.trim() !== "")
-      : [];
-    if (opts.length < 2) continue;
+    if (typeof q.answer !== "string" || !q.answer.trim()) continue;
     questions.push({
       question: q.question.trim(),
-      options: opts,
-      answer: typeof q.answer === "string" ? q.answer.trim() : undefined,
+      answer: q.answer.trim(),
       explanation: typeof q.explanation === "string" ? q.explanation.trim() : undefined,
     });
   }
@@ -231,7 +226,7 @@ export async function evaluateAnswer(
     ctx,
     model,
     EVAL_SYSTEM,
-    `Questions and answer key:\n${quiz.grading}\n\nUser's free-form answer:\n${answer}`,
+    `Questions and answer:\n${quiz.grading}\n\nUser's free-form answer:\n${answer}`,
     4096,
   );
   const match = text.match(/\{[\s\S]*\}/);
