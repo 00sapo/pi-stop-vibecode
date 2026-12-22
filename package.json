@@ -1,16 +1,34 @@
 {
   "name": "pi-budget-extension",
   "version": "0.1.0",
-  "private": true,
+  "description": "Line-budget workflow with end-of-turn code quiz for Pi (core reusable by other harness adapters).",
   "type": "module",
+  "keywords": [
+    "pi-package",
+    "pi",
+    "budget",
+    "workflow"
+  ],
+  "files": [
+    "src",
+    "skills",
+    "settings.json",
+    "README.md"
+  ],
+  "exports": {
+    ".": "./src/core/index.ts"
+  },
   "scripts": {
-    "check": "node check.ts",
-    "check:live": "node check-live.ts"
+    "check": "node test/check.ts",
+    "check:live": "node test/check-live.ts"
   },
   "pi": {
     "extensions": [
-      "./index.ts"
+      "./src/adapters/pi/index.ts"
     ]
+  },
+  "peerDependencies": {
+    "@earendil-works/pi-coding-agent": "*"
   },
   "devDependencies": {
     "@earendil-works/pi-coding-agent": "^1.10.0"
