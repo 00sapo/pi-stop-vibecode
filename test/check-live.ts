@@ -2,8 +2,9 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ModelRuntime } from "@earendil-works/pi-coding-agent";
-import { loadSettings } from "./config.ts";
-import { evaluateAnswer, generateQuestions } from "./quiz.ts";
+import { loadSettings } from "../src/core/config.ts";
+import { evaluateAnswer, generateQuestions } from "../src/core/quiz.ts";
+import { piQuizModel } from "../src/adapters/pi/quiz.ts";
 
 const fail = (msg: string): never => {
   throw new Error(msg);
@@ -45,7 +46,7 @@ const ctx = {
 const changes = [{ tool: "write", path: "discount.ts", lines: 4, code }];
 const n = 2;
 
-const quizzes = await generateQuestions(ctx, settings, n, changes, "");
+const quizzes = await generateQuestions(piQuizModel(ctx, settings.questionModel), dir, n, changes, "");
 if (quizzes.length !== n) fail(`attese ${n} domande, ricevute ${quizzes.length}`);
 
 for (const quiz of quizzes) {
@@ -61,12 +62,11 @@ for (const quiz of quizzes) {
 
 const first = JSON.parse(quizzes[0].grading);
 const correctAnswer = `The correct answer is: ${first.answer}. ${first.explanation ?? ""}`;
-const verdictOk = await evaluateAnswer(ctx, settings, quizzes[0], correctAnswer);
+const verdictOk = await evaluateAnswer(piQuizModel(ctx, settings.evaluatorModel), quizzes[0], correctAnswer);
 if (!verdictOk.correct) fail(`la risposta corretta è stata bocciata: ${verdictOk.feedback}`);
 
 const verdictBad = await evaluateAnswer(
-  ctx,
-  settings,
+  piQuizModel(ctx, settings.evaluatorModel),
   quizzes[0],
   "Non lo so, nessuna idea: scelgo una risposta inventata e non pertinente.",
 );

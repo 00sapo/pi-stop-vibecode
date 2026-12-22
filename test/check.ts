@@ -1,8 +1,8 @@
 import { mkdtempSync, readFileSync, writeFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import budgetExtension from "./index.ts";
-import { loadSkill } from "./config.ts";
+import budgetExtension from "../src/adapters/pi/index.ts";
+import { loadSkill } from "../src/core/config.ts";
 
 const handlers = new Map<string, Function[]>();
 const commands = new Map<string, Function>();
