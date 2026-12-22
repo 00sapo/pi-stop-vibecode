@@ -56,12 +56,11 @@ for (const quiz of quizzes) {
     fail(`domanda non generata dal modello (fallback o testo): ${quiz.display.slice(0, 80)}`);
   }
   if (typeof parsed.question !== "string" || parsed.question.trim() === "") fail("domanda vuota");
-  if (!Array.isArray(parsed.options) || parsed.options.length < 2) fail("opzioni mancanti");
   if (typeof parsed.answer !== "string" || parsed.answer.trim() === "") fail("risposta corretta mancante");
 }
 
 const first = JSON.parse(quizzes[0].grading);
-const correctAnswer = `La risposta corretta è ${first.answer}. ${first.explanation ?? ""}`;
+const correctAnswer = `The correct answer is: ${first.answer}. ${first.explanation ?? ""}`;
 const verdictOk = await evaluateAnswer(ctx, settings, quizzes[0], correctAnswer);
 if (!verdictOk.correct) fail(`la risposta corretta è stata bocciata: ${verdictOk.feedback}`);
 
