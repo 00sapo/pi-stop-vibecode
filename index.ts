@@ -12,8 +12,15 @@ const HEREDOC_REASON =
 const SUBAGENT_REASON =
   "BLOCKED: the budget workflow does not allow subagents (Agent, SubagentWorkflow, or similar).";
 
+const CODEMODE_REASON =
+  "BLOCKED: the budget workflow does not allow the codemode tool. Use the direct tools.";
+
 function isSubagentTool(toolName: string): boolean {
   return /^(?:agent|.*subagent.*)$/i.test(toolName);
+}
+
+function isCodemodeTool(toolName: string): boolean {
+  return /codemode/i.test(toolName);
 }
 
 function changeCode(toolName: string, input: Record<string, unknown>): string {
@@ -110,6 +117,9 @@ export default function budgetExtension(pi: ExtensionAPI) {
     }
     if (isSubagentTool(event.toolName)) {
       return { block: true, reason: SUBAGENT_REASON };
+    }
+    if (isCodemodeTool(event.toolName)) {
+      return { block: true, reason: CODEMODE_REASON };
     }
     if (event.toolName === "write" || event.toolName === "edit") {
       const snapshot = takeSnapshot(ctx.cwd, input.path);
