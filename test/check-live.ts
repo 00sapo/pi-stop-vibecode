@@ -2,9 +2,8 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ModelRuntime } from "@earendil-works/pi-coding-agent";
-import { loadSettings } from "../src/core/config.ts";
 import { evaluateAnswer, generateQuestions } from "../src/core/quiz.ts";
-import { piQuizModel } from "../src/adapters/pi/quiz.ts";
+import { loadPiQuizSettings, piQuizModel } from "../src/adapters/pi/quiz.ts";
 
 const fail = (msg: string): never => {
   throw new Error(msg);
@@ -26,7 +25,7 @@ if (provider && modelId && !sessionModel) {
   fail(`modello della sessione non trovato nel registry: ${provider}/${modelId}`);
 }
 
-const settings = loadSettings();
+const settings = loadPiQuizSettings();
 const dir = mkdtempSync(join(tmpdir(), "budget-live-"));
 const code =
   "export function applyDiscount(price: number, percent: number): number {\n" +

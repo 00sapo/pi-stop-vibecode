@@ -1,9 +1,10 @@
-import { mkdtempSync, readFileSync, writeFileSync, existsSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync, existsSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { deepEqual, ok } from "node:assert/strict";
+import { deepEqual, equal, ok, throws } from "node:assert/strict";
 import { visibleWidth } from "@earendil-works/pi-tui";
 import budgetExtension from "../src/adapters/pi/index.ts";
+import { loadPiQuizSettings } from "../src/adapters/pi/quiz.ts";
 import { loadSkill } from "../src/core/config.ts";
 
 const handlers = new Map<string, Function[]>();
@@ -92,6 +93,24 @@ await fire("before_agent_start", ev);
 if ((await fire("tool_call", { toolName: "write", toolCallId: "t4d", input: { path: "d.ts", content: lines(10) } }))?.block) fail("budget not reset on new turn");
 await fire("tool_result", { toolName: "write", toolCallId: "t4d", input: { path: "d.ts", content: lines(10) }, isError: false });
 
+// Quiz settings follow the active Pi agent directory, not the package or cwd.
+const agentDir = join(dir, "pi-agent");
+mkdirSync(agentDir);
+process.env.PI_CODING_AGENT_DIR = agentDir;
+const piSettings = join(agentDir, "settings.json");
+const defaultModel = "opencode-go/deepseek-v4.1-flash";
+const defaults = { evaluatorModel: defaultModel, questionModel: defaultModel };
+deepEqual(loadPiQuizSettings(), defaults);
+writeFileSync(piSettings, JSON.stringify({ evaluatorModel: "ignored/legacy" }));
+deepEqual(loadPiQuizSettings(), defaults);
+for (const questionModel of [undefined, "", " "]) {
+  writeFileSync(piSettings, JSON.stringify({ budgetSettings: { evaluatorModel: "mock/eval", questionModel } }));
+  deepEqual(loadPiQuizSettings(), { evaluatorModel: "mock/eval", questionModel: "mock/eval" });
+}
+writeFileSync(piSettings, JSON.stringify({ budgetSettings: { evaluatorModel: 123 } }));
+throws(loadPiQuizSettings, /budgetSettings\.evaluatorModel/);
+writeFileSync(piSettings, JSON.stringify({ budgetSettings: { evaluatorModel: "mock/eval", questionModel: "mock/questions" } }));
+
 // Quiz: blocks until a correct answer; replays on wrong answer
 let prompts = 0;
 let sawLoading = false;
@@ -105,11 +124,13 @@ const quizCtx = {
   sessionManager: { getBranch: () => [], getSessionId: () => "sess-1" },
   shutdown() {},
   modelRegistry: {
-    find: () => ({ id: "mock" }),
-    complete: async (_m: any, input: any, options: any) => {
+    find: (provider: string, id: string) => ({ provider, id }),
+    complete: async (model: { provider: string; id: string }, input: any, options: any) => {
       if (options?.sessionId !== "sess-1") fail("missing sessionId in model call");
       const text = input.messages[0].content[0].text as string;
-      if (text.includes("Generate exactly")) {
+      const generating = text.includes("Generate exactly");
+      equal(`${model.provider}/${model.id}`, generating ? "mock/questions" : "mock/eval");
+      if (generating) {
         await generationGate;
         return {
           content: [{

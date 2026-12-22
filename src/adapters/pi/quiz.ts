@@ -1,4 +1,5 @@
-import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { join } from "node:path";
+import { getAgentDir, type ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Editor, type EditorTheme, Key, matchesKey, visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
 import { loadSettings } from "../../core/config.ts";
 import {
@@ -72,6 +73,10 @@ export function piQuizModel(ctx: ExtensionContext, spec: string | undefined): Qu
 
 type QuizDone = { type: "done" } | { type: "exit" };
 
+export function loadPiQuizSettings() {
+  return loadSettings(join(getAgentDir(), "settings.json"));
+}
+
 export async function runQuiz(
   ctx: ExtensionContext,
   limit: number,
@@ -79,7 +84,7 @@ export async function runQuiz(
   lastAssistantText: string,
 ): Promise<void> {
   const n = Math.max(1, Math.trunc(limit / 20));
-  const settings = loadSettings();
+  const settings = loadPiQuizSettings();
   const result = await ctx.ui.custom<QuizDone>(
     (tui, theme, keybindings, done) => {
       let questions: Quiz[] = [];
