@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 export interface Settings {
@@ -7,13 +7,13 @@ export interface Settings {
   questionModel?: string;
 }
 
-const DIR = dirname(fileURLToPath(import.meta.url));
+const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 
 export function loadSettings(): Settings {
-  const raw = readFileSync(join(DIR, "settings.json"), "utf8");
+  const raw = readFileSync(join(ROOT, "settings.json"), "utf8");
   const parsed = JSON.parse(raw) as Partial<Settings>;
   if (typeof parsed.evaluatorModel !== "string" || parsed.evaluatorModel === "") {
-    throw new Error("settings.json: evaluatorModel mancante");
+    throw new Error("settings.json: missing evaluatorModel");
   }
   return {
     evaluatorModel: parsed.evaluatorModel,
@@ -25,5 +25,5 @@ export function loadSettings(): Settings {
 }
 
 export function loadSkill(): string {
-  return readFileSync(join(DIR, "skills", "budget-workflow", "SKILL.md"), "utf8");
+  return readFileSync(join(ROOT, "skills", "budget-workflow", "SKILL.md"), "utf8");
 }
