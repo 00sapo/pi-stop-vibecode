@@ -75,10 +75,13 @@ export default function budgetExtension(pi: ExtensionAPI) {
     if (engine.limit === null) return undefined;
     const changes = engine.consumeChanges();
     if (!engine.quizEnabled || changes.length === 0 || !ctx.hasUI) return undefined;
+    pi.events.emit("herdr:blocked", { active: true, label: "Budget quiz" });
     try {
       await runQuiz(ctx, engine.limit, changes, lastAssistantText(ctx));
     } catch (err) {
       ctx.ui.notify(`Budget: quiz failed: ${String(err)}`, "error");
+    } finally {
+      pi.events.emit("herdr:blocked", { active: false });
     }
     return undefined;
   });
