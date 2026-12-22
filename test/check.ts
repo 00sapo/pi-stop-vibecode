@@ -134,7 +134,7 @@ const quizCtx = {
       return new Promise((resolve) => {
         let closed = false;
         let tick = () => {};
-        const tui = { requestRender() { setImmediate(() => tick()); } };
+        const tui = { requestRender() { setImmediate(() => tick()); }, terminal: { rows: 40, columns: 80 } };
         const theme = { fg: (_k: string, s: string) => s };
         const keybindings = {
           matches: (data: string, id: string) =>
