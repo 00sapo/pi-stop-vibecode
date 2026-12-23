@@ -253,7 +253,7 @@ export async function runQuiz(
           lines.push(border);
           if (ctrlCArmed) add(theme.fg("dim", "Press Ctrl+C again to exit Pi."));
           else if (ctrlDArmed) add(theme.fg("dim", "Press Ctrl+D again to discard changes."));
-          else if (phase === "asking") add(theme.fg("dim", "Enter submits · Ctrl+S explains · Esc closes · Ctrl+D twice discards · Ctrl+C twice exits"));
+          else if (phase === "asking") add(theme.fg("dim", "Enter submits · Ctrl+H explains · Esc closes · Ctrl+D twice discards · Ctrl+C twice exits"));
           return lines;
         },
         handleInput(data: string): void {
@@ -291,7 +291,7 @@ export async function runQuiz(
             finish({ type: "done" });
             return;
           }
-          if (matchesKey(data, Key.ctrl("s"))) {
+          if (matchesKey(data, Key.ctrl("h"))) {
             void explain();
             return;
           }
