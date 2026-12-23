@@ -161,6 +161,24 @@ export async function generateQuestions(
   return [{ display: raw, grading: raw }];
 }
 
+const EXPLAIN_SYSTEM =
+  "You explain to a student the piece of code a quiz question is about. Focus on the relevant code and how it works. Write in plain simple non-technical English. Respond with a short explanation, no markdown.";
+
+export async function explainQuestion(
+  model: QuizModel,
+  quiz: Quiz,
+  cwd: string,
+  changes: ChangeInfo[],
+  lastAssistantText: string,
+): Promise<string> {
+  const codeContext = buildCodeContext(cwd, changes, lastAssistantText);
+  return model.complete(
+    EXPLAIN_SYSTEM,
+    `Question:\n${quiz.display}\n\nCode:\n${codeContext}`,
+    4096,
+  );
+}
+
 export async function evaluateAnswer(
   model: QuizModel,
   quiz: Quiz,
