@@ -233,6 +233,31 @@ await fire("agent_before_settle", {}, {
 });
 deepEqual(events.splice(0), blockedCycle);
 
+// Esc closes the quiz as if passed and keeps the turn's changes
+const escFile = join(dir, "esc.ts");
+await fire("tool_result", { toolName: "write", toolCallId: "quiz-esc", input: { path: "esc.ts", content: "esc\n" }, isError: false });
+writeFileSync(escFile, "esc\n");
+await fire("agent_before_settle", {}, {
+  ...quizCtx,
+  shutdown() { fail("esc should not shut down pi"); },
+  ui: {
+    ...quizCtx.ui,
+    custom: (factory: Function) => new Promise((resolve) => {
+      let comp: any;
+      const tui = {
+        terminal: { rows: 40, columns: 80 },
+        requestRender() {
+          if (comp && comp.render(80).join("\n").includes("Your answer")) comp.handleInput("\x1b");
+        },
+      };
+      const color = (_k: string, s: string) => s;
+      comp = factory(tui, { fg: color, bg: color, bold: (s: string) => s }, { matches: () => false }, resolve);
+    }),
+  },
+});
+if (readFileSync(escFile, "utf8") !== "esc\n") fail("esc should keep changes");
+deepEqual(events.splice(0), blockedCycle);
+
 // Ctrl+D twice discards the turn's changes and exits the quiz without closing pi
 const discardNew = join(dir, "discard.ts");
 await fire("tool_call", { toolName: "write", toolCallId: "discard-1", input: { path: "discard.ts", content: "x\ny\n" } });
