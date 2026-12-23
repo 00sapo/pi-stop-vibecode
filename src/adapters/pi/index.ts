@@ -1,7 +1,18 @@
-import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { loadSkillsFromDir, type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { BudgetEngine } from "../../core/budget.ts";
-import { loadSkill } from "../../core/config.ts";
 import { runQuiz } from "./quiz.ts";
+
+const SKILLS_DIR = join(fileURLToPath(new URL("../../../", import.meta.url)), "skills");
+
+function loadSkillText(): string {
+  const { skills } = loadSkillsFromDir({ dir: SKILLS_DIR, source: "extension" });
+  const skill = skills.find((s) => s.name === "budget-workflow");
+  if (!skill) throw new Error("budget-workflow skill not found");
+  return readFileSync(skill.filePath, "utf8");
+}
 
 function lastAssistantText(ctx: ExtensionContext): string {
   const branch = ctx.sessionManager.getBranch();
@@ -22,7 +33,8 @@ function lastAssistantText(ctx: ExtensionContext): string {
 
 export default function budgetExtension(pi: ExtensionAPI) {
   const engine = new BudgetEngine();
-  let skill = "";
+
+  pi.on("resources_discover", () => ({ skillPaths: [SKILLS_DIR] }));
 
   const activate = (command: string, withQuiz: boolean) => async (args: string, ctx: ExtensionContext) => {
     const parsed = Number.parseInt(args.trim(), 10);
@@ -31,7 +43,10 @@ export default function budgetExtension(pi: ExtensionAPI) {
       return;
     }
     engine.activate(parsed, withQuiz);
-    skill = loadSkill();
+    pi.sendMessage(
+      { customType: "budget-workflow", content: loadSkillText(), display: false },
+      { deliverAs: "nextTurn" },
+    );
     const n = Math.max(1, Math.trunc(parsed / 20));
     ctx.ui.setStatus("budget", `${command} ${parsed} · N=${n}`);
     ctx.ui.notify(
@@ -55,8 +70,6 @@ export default function budgetExtension(pi: ExtensionAPI) {
   pi.on("before_agent_start", async (event) => {
     if (engine.limit === null) return undefined;
     engine.startTurn();
-    const options = event.systemPromptOptions;
-    (options.sections ??= {})["budget-workflow"] = skill;
     return undefined;
   });
 

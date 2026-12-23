@@ -1,13 +1,10 @@
 import { readFileSync } from "node:fs";
-import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 
 export interface Settings {
   evaluatorModel: string;
   questionModel?: string;
 }
 
-const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 
 export function loadSettings(path?: string): Settings {
   let raw = "{}";
@@ -34,8 +31,4 @@ export function loadSettings(path?: string): Settings {
     evaluatorModel: evaluator,
     questionModel: questionModel?.trim() || evaluator,
   };
-}
-
-export function loadSkill(): string {
-  return readFileSync(join(ROOT, "skills", "budget-workflow", "SKILL.md"), "utf8");
 }

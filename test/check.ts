@@ -5,13 +5,14 @@ import { deepEqual, equal, ok, throws } from "node:assert/strict";
 import { visibleWidth } from "@earendil-works/pi-tui";
 import budgetExtension from "../src/adapters/pi/index.ts";
 import { loadPiQuizSettings } from "../src/adapters/pi/quiz.ts";
-import { loadSkill } from "../src/core/config.ts";
 
 const handlers = new Map<string, Function[]>();
 const commands = new Map<string, Function>();
 const events: Array<{ name: string; data: unknown }> = [];
+const messages: Array<{ message: any; options: any }> = [];
 const pi = {
   events: { emit(name: string, data: unknown) { events.push({ name, data }); } },
+  sendMessage(message: any, options: any) { messages.push({ message, options }); },
   registerCommand(name: string, opts: { handler: Function }) {
     commands.set(name, opts.handler);
   },
@@ -42,7 +43,9 @@ async function fire(event: string, args: any, ctx: any = {}) {
 // before /budget: no skill, no enforcement
 let ev: any = { systemPromptOptions: { sections: {} as Record<string, string> } };
 await fire("before_agent_start", ev);
-if (Object.keys(ev.systemPromptOptions.sections).length !== 0) fail("skill injected before /budget");
+if (messages.length !== 0) fail("skill sent before /budget");
+const disc = await fire("resources_discover", { cwd: dir, reason: "startup" });
+if (!disc?.skillPaths?.length) fail("skill path not discovered");
 if (await fire("tool_call", { toolName: "bash", toolCallId: "t0", input: { command: "cat <<EOF\nx\nEOF" } })) fail("heredoc blocked before /budget");
 if (await fire("tool_call", { toolName: "Agent", toolCallId: "t0b", input: {} })) fail("Agent blocked before /budget");
 
@@ -50,14 +53,10 @@ if (await fire("tool_call", { toolName: "Agent", toolCallId: "t0b", input: {} })
 await commands.get("budget")!("40", { ui });
 if (!statuses.at(-1)?.includes("N=2")) fail("wrong status");
 if (!notes.at(-1)?.includes("Budget active: 40 lines, 2 questions")) fail("wrong notify");
-if (!loadSkill().includes("Budget workflow")) fail("loadSkill");
 
-// skill injected after /budget (also when sections missing on options)
-ev = { systemPromptOptions: {} as any };
-await fire("before_agent_start", ev);
-const section = ev.systemPromptOptions.sections?.["budget-workflow"];
-if (typeof section !== "string" || !section.includes("Budget workflow")) fail("skill not injected");
-if (section !== loadSkill()) fail("injected skill differs from file");
+// skill sent to the model after /budget
+if (messages.length !== 1 || messages[0].message.customType !== "budget-workflow" || !messages[0].message.content.includes("Budget workflow")) fail("skill not sent");
+if (messages[0].options?.deliverAs !== "nextTurn") fail("skill not queued for next turn");
 
 // heredoc and subagents blocked
 if (!(await fire("tool_call", { toolName: "bash", toolCallId: "t1", input: { command: "cat <<EOF\nhi\nEOF" } }))?.block) fail("heredoc allowed");

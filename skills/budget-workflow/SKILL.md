@@ -1,6 +1,6 @@
 ---
 name: budget-workflow
-description: Workflow active when /budget is set: block-based edits, no heredoc, final check with questions.
+description: "Workflow active when /budget is set: block-based edits, no heredoc, final check with questions."
 ---
 
 # Budget workflow
