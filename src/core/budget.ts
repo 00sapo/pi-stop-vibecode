@@ -49,6 +49,7 @@ export class BudgetEngine {
   #usedLines = 0;
   readonly #reserved = new Map<string, number>();
   readonly #snapshots = new Map<string, Snapshot>();
+  readonly #backups = new Map<string, Snapshot>();
 
   activate(limit: number, withQuiz: boolean): void {
     this.limit = limit;
@@ -56,11 +57,13 @@ export class BudgetEngine {
     this.#dirty = [];
     this.#usedLines = 0;
     this.#reserved.clear();
+    this.#backups.clear();
   }
 
   startTurn(): void {
     this.#usedLines = 0;
     this.#reserved.clear();
+    this.#backups.clear();
   }
 
   checkToolCall(
@@ -104,6 +107,7 @@ export class BudgetEngine {
     isError: boolean,
   ): void {
     if (toolName !== "write" && toolName !== "edit") return;
+    const snapshot = this.#snapshots.get(toolCallId);
     this.#snapshots.delete(toolCallId);
     const reserved = this.#reserved.get(toolCallId) ?? 0;
     this.#reserved.delete(toolCallId);
@@ -111,6 +115,7 @@ export class BudgetEngine {
       this.#usedLines = Math.max(0, this.#usedLines - reserved);
       return;
     }
+    if (snapshot && !this.#backups.has(snapshot.path)) this.#backups.set(snapshot.path, snapshot);
     this.#dirty.push({
       tool: toolName,
       path: typeof input.path === "string" ? input.path : "?",
@@ -123,5 +128,11 @@ export class BudgetEngine {
     const changes = this.#dirty;
     this.#dirty = [];
     return changes;
+  }
+
+  discardChanges(): void {
+    for (const snapshot of this.#backups.values()) restoreSnapshot(snapshot);
+    this.#backups.clear();
+    this.#dirty = [];
   }
 }
