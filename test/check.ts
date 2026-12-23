@@ -55,7 +55,7 @@ if (!statuses.at(-1)?.includes("N=2")) fail("wrong status");
 if (!notes.at(-1)?.includes("Budget active: 40 lines, 2 questions")) fail("wrong notify");
 
 // skill sent to the model after /budget
-if (messages.length !== 1 || messages[0].message.customType !== "budget-workflow" || !messages[0].message.content.includes("Budget workflow")) fail("skill not sent");
+if (messages.length !== 1 || messages[0].message.customType !== "budget-workflow" || !messages[0].message.content.includes("Budget workflow") || !messages[0].message.content.includes("Limit: 40")) fail("skill not sent");
 if (messages[0].options?.deliverAs !== "nextTurn") fail("skill not queued for next turn");
 
 // heredoc and subagents blocked
