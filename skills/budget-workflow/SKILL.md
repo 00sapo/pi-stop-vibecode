@@ -14,6 +14,5 @@ When `/budget <limit>` is active:
    - stop and ask the user to confirm;
    - after confirmation, write the function bodies (the next turn starts with the budget reset).
 4. Small changes (one file, a few lines, under the limit): create functions and classes in a single pass.
-5. With `/budget` (not `/budget-lazy`), at the end of the turn the extension generates `N = max(1, int(limit/20))` free-response questions specific to the modified code: functions, classes, types, parameters and concrete behaviors named explicitly. Options A-D stay internal to grading and are not shown. Questions arrive one at a time, in separate prompts. You must answer each one correctly; otherwise the turn stays blocked. The quiz screen appears immediately at the end of the turn (blocking input during generation and grading). Pressing Ctrl+C twice in a row during the quiz closes pi. `/budget-lazy` has no quiz.
-6. Do not use subagents provided by any extension (`Agent`, `SubagentWorkflow` or similar tools).
-7. Do not use the `codemode` tool.
+5. Do not use subagents provided by any extension (`Agent`, `SubagentWorkflow` or similar tools).
+6. Do not use the `codemode` tool.
