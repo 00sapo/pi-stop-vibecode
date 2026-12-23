@@ -149,13 +149,11 @@ export async function runQuiz(
           } else {
             const why = verdict.feedback ? `: ${verdict.feedback}` : "";
             warning = `Wrong answer${why}. Try again.`;
-            ctx.ui.notify(warning, "warning");
             editor.setText("");
           }
         } catch (err) {
           if (closed) return;
           warning = `Evaluation failed (${String(err)}). Try again.`;
-          ctx.ui.notify(warning, "error");
           editor.setText("");
         }
         phase = "asking";

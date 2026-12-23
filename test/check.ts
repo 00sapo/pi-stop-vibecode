@@ -214,6 +214,7 @@ await fire("agent_before_settle", {}, quizCtx);
 if (prompts !== 1) fail(`quiz should use one persistent screen, got ${prompts}`);
 if (!sawLoading) fail("loading screen not shown before questions");
 if (evalAnswers.join(",") !== "sbagliata,corretta,corretta") fail(`unexpected answers ${evalAnswers}`);
+if (notes.some((n) => n.includes("Wrong answer"))) fail("wrong-answer feedback duplicated to chat notifications");
 const blockedCycle = [
   { name: "herdr:blocked", data: { active: true, label: "Budget quiz" } },
   { name: "herdr:blocked", data: { active: false } },
