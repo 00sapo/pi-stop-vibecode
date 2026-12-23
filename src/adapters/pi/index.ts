@@ -44,7 +44,7 @@ export default function budgetExtension(pi: ExtensionAPI) {
     }
     engine.activate(parsed, withQuiz);
     const n = Math.max(1, Math.trunc(parsed / 20));
-    const content = `${loadSkillText()}\n\n# Active budget\n\nLimit: ${parsed} lines added per turn. ${withQuiz ? `Quiz: ${n} questions at end of turn.` : "Quiz: disabled."}`;
+    const content = `${loadSkillText()}\n\n# Active budget\n\nLimit: ${parsed} lines added/modified per turn.`;
     pi.sendMessage({ customType: "budget-workflow", content, display: false }, { deliverAs: "nextTurn" });
     ctx.ui.setStatus("budget", `${command} ${parsed} · N=${n}`);
     ctx.ui.notify(
