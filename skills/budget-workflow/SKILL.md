@@ -1,19 +1,19 @@
 ---
 name: budget-workflow
-description: Workflow attivo quando /budget è impostato: modifiche a blocchi, niente heredoc, verifica finale con domande.
+description: Workflow active when /budget is set: block-based edits, no heredoc, final check with questions.
 ---
 
 # Budget workflow
 
-Quando `/budget <limite>` è attivo:
+When `/budget <limit>` is active:
 
-1. Non usare heredoc nei comandi bash (`<<EOF`, `<<-`, ...). Usa `write` per i file nuovi e `edit` per modificare.
-2. Il totale delle righe aggiunte con `write` e `edit` nel turno non può superare `<limite>`: ogni chiamata che lo farebbe superare viene bloccata e il file torna allo stato precedente alla modifica. Il contatore si azzera all'inizio di ogni turno.
-3. Modifiche grandi (più file o più del limite, quindi da spezzare in blocchi entro il limite):
-   - prima crea solo le firme di funzioni e classi (parametri, tipi di ritorno, campi, interfacce) senza corpi;
-   - fermati e chiedi conferma all'utente;
-   - dopo la conferma scrivi i corpi delle funzioni (il turno successivo riparte con il budget azzerato).
-4. Modifiche piccole (un file, poche righe, sotto il limite): crea funzioni e classi in un colpo solo.
-5. Con `/budget` (non con `/budget-lazy`), a fine turno l'estensione genera `N = max(1, int(limite/20))` domande a risposta libera specifiche sul codice modificato: funzioni, classi, tipi, parametri e comportamenti concreti citati per nome. Le opzioni A-D restano interne alla correzione e non vengono mostrate. Le domande arrivano una alla volta, in prompt separati. Devi rispondere correttamente a ognuna; altrimenti il turno resta bloccato. Lo schermo del quiz appare subito a fine turno (bloccando l'input durante generazione e valutazione). Ctrl+C premuto due volte di fila durante il quiz chiude pi. Con `/budget-lazy` non c'è quiz.
-6. Non usare subagent forniti da qualsiasi estensione (`Agent`, `SubagentWorkflow` o strumenti simili).
-7. Non usare lo strumento `codemode`.
+1. Do not use heredoc in bash commands (`<<EOF`, `<<-`, ...). Use `write` for new files and `edit` for edits.
+2. The total number of lines added with `write` and `edit` in the turn must not exceed `<limit>`: any call that would exceed it is blocked and the file reverts to its state before the edit. The counter resets at the start of each turn.
+3. Large changes (multiple files or more than the limit, so they must be split into blocks within the limit):
+   - first create only function and class signatures (parameters, return types, fields, interfaces) without bodies;
+   - stop and ask the user to confirm;
+   - after confirmation, write the function bodies (the next turn starts with the budget reset).
+4. Small changes (one file, a few lines, under the limit): create functions and classes in a single pass.
+5. With `/budget` (not `/budget-lazy`), at the end of the turn the extension generates `N = max(1, int(limit/20))` free-response questions specific to the modified code: functions, classes, types, parameters and concrete behaviors named explicitly. Options A-D stay internal to grading and are not shown. Questions arrive one at a time, in separate prompts. You must answer each one correctly; otherwise the turn stays blocked. The quiz screen appears immediately at the end of the turn (blocking input during generation and grading). Pressing Ctrl+C twice in a row during the quiz closes pi. `/budget-lazy` has no quiz.
+6. Do not use subagents provided by any extension (`Agent`, `SubagentWorkflow` or similar tools).
+7. Do not use the `codemode` tool.
