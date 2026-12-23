@@ -4,6 +4,7 @@ import { Editor, type EditorTheme, Key, matchesKey, visibleWidth, wrapTextWithAn
 import { loadSettings } from "../../core/config.ts";
 import {
   evaluateAnswer,
+  explainQuestion,
   fallbackQuiz,
   generateQuestions,
   type ChangeInfo,
@@ -91,6 +92,9 @@ export async function runQuiz(
       let questions: Quiz[] = [];
       let index = 0;
       let warning = "";
+      let explanation = "";
+      let explaining = false;
+      let explainSeq = 0;
       let phase: "loading" | "asking" | "evaluating" = "loading";
       let lastCtrlC = 0;
       let ctrlCArmed = false;
@@ -138,6 +142,9 @@ export async function runQuiz(
               return;
             }
             index += 1;
+            explanation = "";
+            explaining = false;
+            explainSeq += 1;
             editor.setText("");
           } else {
             const why = verdict.feedback ? `: ${verdict.feedback}` : "";
@@ -159,6 +166,31 @@ export async function runQuiz(
         const answer = value.trim();
         if (!answer) return;
         void submit(answer);
+      };
+
+      const explain = async () => {
+        const quiz = questions[index];
+        if (!quiz || explaining) return;
+        const seq = ++explainSeq;
+        explaining = true;
+        explanation = "";
+        refresh();
+        try {
+          const text = await explainQuestion(
+            piQuizModel(ctx, settings.questionModel),
+            quiz,
+            ctx.cwd,
+            changes,
+            lastAssistantText,
+          );
+          if (closed || seq !== explainSeq) return;
+          explanation = text;
+        } catch (err) {
+          if (closed || seq !== explainSeq) return;
+          explanation = `Explanation failed (${String(err)}).`;
+        }
+        explaining = false;
+        refresh();
       };
 
       const start = async () => {
@@ -215,10 +247,15 @@ export async function runQuiz(
             lines.push(...editor.render(width));
           }
           if (warning) add(theme.fg("warning", warning));
+          if (phase === "asking" && explaining) add(theme.fg("dim", "Asking model for an explanation…"));
+          else if (phase === "asking" && explanation) {
+            add(theme.fg("accent", "Explanation"));
+            add(theme.fg("text", explanation));
+          }
           lines.push(border);
           if (ctrlCArmed) add(theme.fg("dim", "Press Ctrl+C again to exit Pi."));
           else if (ctrlDArmed) add(theme.fg("dim", "Press Ctrl+D again to discard changes."));
-          else if (phase === "asking") add(theme.fg("dim", "Enter submits · Esc closes · Ctrl+D twice discards · Ctrl+C twice exits"));
+          else if (phase === "asking") add(theme.fg("dim", "Enter submits · Ctrl+S explains · Esc closes · Ctrl+D twice discards · Ctrl+C twice exits"));
           return lines;
         },
         handleInput(data: string): void {
@@ -254,6 +291,10 @@ export async function runQuiz(
           if (phase !== "asking") return;
           if (matchesKey(data, Key.escape) || keybindings.matches(data, "tui.select.cancel")) {
             finish({ type: "done" });
+            return;
+          }
+          if (matchesKey(data, Key.ctrl("s"))) {
+            void explain();
             return;
           }
           ctrlCArmed = false;

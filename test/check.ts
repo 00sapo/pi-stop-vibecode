@@ -127,6 +127,10 @@ const quizCtx = {
     complete: async (model: { provider: string; id: string }, input: any, options: any) => {
       if (options?.sessionId !== "sess-1") fail("missing sessionId in model call");
       const text = input.messages[0].content[0].text as string;
+      if ((input.systemPrompt as string).includes("You explain to a student")) {
+        equal(`${model.provider}/${model.id}`, "mock/questions");
+        return { content: [{ type: "text", text: "mock explanation about countLinesForTool" }] };
+      }
       const generating = text.includes("Generate exactly");
       equal(`${model.provider}/${model.id}`, generating ? "mock/questions" : "mock/eval");
       if (generating) {
@@ -177,15 +181,22 @@ const quizCtx = {
         if (evalAnswers.length !== 0) fail("input during loading was not blocked");
         const scripted = ["sbagliata", "corretta", "corretta"];
         let answerIdx = 0;
+        let explainSent = false;
         tick = () => {
           if (closed) return;
           const screen = comp.render(80).join("\n");
           if (screen.includes("Enter submits") && answerIdx < scripted.length) {
+            if (answerIdx === 0 && !explainSent) {
+              explainSent = true;
+              comp.handleInput("\x13");
+              return;
+            }
+            if (answerIdx === 0 && !screen.includes("mock explanation about countLinesForTool")) return;
             ok(screen.startsWith("─"));
             ok(screen.includes("Budget quiz") && screen.includes("Your answer"));
             ok(!screen.includes("expected answer, not shown to the user"));
             ok(comp.render(16).every((line: string) => visibleWidth(line) <= 16));
-            if (answerIdx === 0) ok(screen.includes("Question 1 of 2") && screen.includes("□ Q1"));
+            if (answerIdx === 0) ok(screen.includes("Question 1 of 2") && screen.includes("□ Q1") && screen.includes("mock explanation about countLinesForTool"));
             if (answerIdx === 1) ok(screen.includes("Wrong answer") && screen.includes("Question 1 of 2"));
             if (answerIdx === 2) ok(screen.includes("Question 2 of 2") && screen.includes("✓ Q1"));
             const answer = scripted[answerIdx++];
