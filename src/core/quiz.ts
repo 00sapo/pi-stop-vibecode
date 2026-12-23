@@ -22,7 +22,7 @@ const QUESTION_SYSTEM =
   '{"questions":[{"question":"...", "answer":"...","explanation":"..."}]}';
 
 const EVAL_SYSTEM =
-  "You grade a user's free-form answer to questions about a code change. You have the questions, the correct answer and the explanation. Consider the answer correct if it shows the required knowledge, even if it is not identical to the question. Write the feedback in plain simple non-technical English. Respond only with JSON: " +
+  "You grade a user's free-form answer to questions about a code change. You have the questions, the correct answer and the explanation. Consider the answer correct if it shows the required knowledge, even if it is not identical to the question. Write the feedback in plain simple non-technical English. Avoid revealing the final answer in the feedback but insert a hint. Respond only with JSON: " +
   '{"correct": true|false, "feedback": "brief explanation in English"}';
 
 function clip(text: string, max: number): string {
