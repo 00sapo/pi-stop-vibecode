@@ -88,7 +88,7 @@ export default function budgetExtension(pi: ExtensionAPI) {
     if (!engine.quizEnabled || changes.length === 0 || !ctx.hasUI) return undefined;
     pi.events.emit("herdr:blocked", { active: true, label: "Budget quiz" });
     try {
-      await runQuiz(ctx, engine.limit, changes, lastAssistantText(ctx));
+      await runQuiz(ctx, engine.limit, changes, lastAssistantText(ctx), () => engine.discardChanges());
     } catch (err) {
       ctx.ui.notify(`Budget: quiz failed: ${String(err)}`, "error");
     } finally {

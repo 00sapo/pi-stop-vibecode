@@ -233,6 +233,35 @@ await fire("agent_before_settle", {}, {
 });
 deepEqual(events.splice(0), blockedCycle);
 
+// Ctrl+D twice discards the turn's changes and exits the quiz without closing pi
+const discardNew = join(dir, "discard.ts");
+await fire("tool_call", { toolName: "write", toolCallId: "discard-1", input: { path: "discard.ts", content: "x\ny\n" } });
+await fire("tool_result", { toolName: "write", toolCallId: "discard-1", input: { path: "discard.ts", content: "x\ny\n" }, isError: false });
+writeFileSync(discardNew, "x\ny\n");
+await fire("tool_call", { toolName: "write", toolCallId: "discard-2", input: { path: "a.ts", content: "changed\n" } });
+await fire("tool_result", { toolName: "write", toolCallId: "discard-2", input: { path: "a.ts", content: "changed\n" }, isError: false });
+writeFileSync(p, "changed\n");
+if (!existsSync(discardNew)) fail("discard setup did not create new file");
+if (readFileSync(p, "utf8") !== "changed\n") fail("discard setup did not modify existing file");
+let shutdowns = 0;
+await fire("agent_before_settle", {}, {
+  ...quizCtx,
+  shutdown() { shutdowns += 1; },
+  ui: {
+    ...quizCtx.ui,
+    custom: (factory: Function) => new Promise((resolve) => {
+      const comp = factory({ requestRender() {}, terminal: { rows: 40, columns: 80 } }, { fg: (_k: string, s: string) => s, bg: (_k: string, s: string) => s, bold: (s: string) => s }, { matches: () => false }, resolve);
+      comp.handleInput("\x04");
+      comp.handleInput("\x04");
+    }),
+  },
+});
+if (existsSync(discardNew)) fail("discard did not remove new file");
+if (readFileSync(p, "utf8") !== "old\n") fail("discard did not restore modified file");
+if (shutdowns !== 0) fail("discard should not shut down pi");
+if (!notes.at(-1)?.includes("Changes discarded")) fail("missing discard notify");
+deepEqual(events.splice(0), blockedCycle);
+
 // /budget-lazy: enforces budget but skips quiz at settle
 if (!commands.has("budget-lazy")) fail("missing /budget-lazy command");
 await commands.get("budget-lazy")!("40", { ui });

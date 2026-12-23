@@ -82,6 +82,7 @@ export async function runQuiz(
   limit: number,
   changes: ChangeInfo[],
   lastAssistantText: string,
+  onDiscard: () => void = () => {},
 ): Promise<void> {
   const n = Math.max(1, Math.trunc(limit / 20));
   const settings = loadPiQuizSettings();
@@ -93,6 +94,8 @@ export async function runQuiz(
       let phase: "loading" | "asking" | "evaluating" = "loading";
       let lastCtrlC = 0;
       let ctrlCArmed = false;
+      let lastCtrlD = 0;
+      let ctrlDArmed = false;
       let closed = false;
       const refresh = () => tui.requestRender();
       const finish = (result: QuizDone) => {
@@ -214,7 +217,8 @@ export async function runQuiz(
           if (warning) add(theme.fg("warning", warning));
           lines.push(border);
           if (ctrlCArmed) add(theme.fg("dim", "Press Ctrl+C again to exit Pi."));
-          else if (phase === "asking") add(theme.fg("dim", "Enter submits · Ctrl+C twice exits"));
+          else if (ctrlDArmed) add(theme.fg("dim", "Press Ctrl+D again to discard changes."));
+          else if (phase === "asking") add(theme.fg("dim", "Enter submits · Ctrl+D twice discards · Ctrl+C twice exits"));
           return lines;
         },
         handleInput(data: string): void {
@@ -227,6 +231,22 @@ export async function runQuiz(
             }
             lastCtrlC = now;
             ctrlCArmed = true;
+            ctrlDArmed = false;
+            editor.setText("");
+            refresh();
+            return;
+          }
+          if (matchesKey(data, Key.ctrl("d"))) {
+            const now = Date.now();
+            if (ctrlDArmed && now - lastCtrlD < 1000) {
+              onDiscard();
+              ctx.ui.notify("Changes discarded. Quiz exited.", "info");
+              finish({ type: "done" });
+              return;
+            }
+            lastCtrlD = now;
+            ctrlDArmed = true;
+            ctrlCArmed = false;
             editor.setText("");
             refresh();
             return;
@@ -239,6 +259,7 @@ export async function runQuiz(
             return;
           }
           ctrlCArmed = false;
+          ctrlDArmed = false;
           editor.handleInput(data);
         },
         invalidate() {
