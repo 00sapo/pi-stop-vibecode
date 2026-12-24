@@ -1,4 +1,4 @@
-# pi-budget-extension
+# pi-stop-vibecode
 
 Keep the AI at your pace.
 
@@ -7,7 +7,7 @@ Line budget for coding agents: caps lines added per turn, blocks heredocs/subage
 ## Install
 
 ```bash
-pi install npm:pi-budget-extension
+pi install npm:pi-stop-vibecode
 ```
 
 ## Usage
