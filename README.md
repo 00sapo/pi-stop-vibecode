@@ -1,8 +1,24 @@
 # pi-stop-vibecode
 
-Keep the AI at your pace.
+Control the code: keep the AI at your pace.
 
-Line budget for coding agents: caps lines added per turn, blocks heredocs/subagents/codemode, and quizzes you on the change at end of turn.
+This extension does mainly two things:
+1. It ensures that the total number of edited lines doesn't stays under a certain budget, decided by
+   you
+    - It disables heredocs in the bash tool
+    - It disables codemode and subagents
+    - It counts the number of lines touched by edit and write
+2. It quizzes you about the changes, so you are encouraged to read and understand the new
+   code/patch
+    - It evaluates your answer and gives you a hint if it is wrong
+    - You can ask for help, close the quiz, discard the changes
+    - You can set a budget while skipping the final quizzes (`/budget-lazy`)
+    - The quiz session stays outside of the main session context
+
+As a plus, this workflow works well with small models: less thinking, less tokens, less weights ->
+cheaper and environmental friendly.
+
+I have also tested this workflow with Qwen4 3B A35B, which is runnable locally on commercial laptops.
 
 ## Install
 
