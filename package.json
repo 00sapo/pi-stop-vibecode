@@ -1,6 +1,6 @@
 {
   "name": "pi-stop-vibecode",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "Line-budget workflow with end-of-turn code quiz for Pi (core reusable by other harness adapters).",
   "type": "module",
   "keywords": [
