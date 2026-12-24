@@ -188,7 +188,7 @@ const quizCtx = {
           if (screen.includes("Enter submits") && answerIdx < scripted.length) {
             if (answerIdx === 0 && !explainSent) {
               explainSent = true;
-              comp.handleInput("\x13");
+              comp.handleInput("\x08");
               return;
             }
             if (answerIdx === 0 && !screen.includes("mock explanation about countLinesForTool")) return;
