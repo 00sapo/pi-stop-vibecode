@@ -72,7 +72,7 @@ export function piQuizModel(ctx: ExtensionContext, spec: string | undefined): Qu
   };
 }
 
-type QuizDone = { type: "done" } | { type: "exit" };
+type QuizDone = { type: "done" };
 
 export function loadPiQuizSettings() {
   return loadSettings(join(getAgentDir(), "settings.json"));
@@ -87,7 +87,7 @@ export async function runQuiz(
 ): Promise<void> {
   const n = Math.max(1, Math.trunc(limit / 20));
   const settings = loadPiQuizSettings();
-  const result = await ctx.ui.custom<QuizDone>(
+  await ctx.ui.custom<QuizDone>(
     (tui, theme, keybindings, done) => {
       let questions: Quiz[] = [];
       let index = 0;
@@ -96,8 +96,6 @@ export async function runQuiz(
       let explaining = false;
       let explainSeq = 0;
       let phase: "loading" | "asking" | "evaluating" = "loading";
-      let lastCtrlC = 0;
-      let ctrlCArmed = false;
       let lastCtrlD = 0;
       let ctrlDArmed = false;
       let closed = false;
@@ -251,26 +249,12 @@ export async function runQuiz(
             add(theme.fg("text", explanation));
           }
           lines.push(border);
-          if (ctrlCArmed) add(theme.fg("dim", "Press Ctrl+C again to exit Pi."));
-          else if (ctrlDArmed) add(theme.fg("dim", "Press Ctrl+D again to discard changes."));
-          else if (phase === "asking") add(theme.fg("dim", "Enter submits · Ctrl+H explains · Esc closes · Ctrl+D twice discards · Ctrl+C twice exits"));
+          if (ctrlDArmed) add(theme.fg("dim", "Press Ctrl+D again to discard changes."));
+          else if (phase === "asking") add(theme.fg("dim", "Enter submits · Ctrl+H explains · Esc closes · Ctrl+D twice discards"));
           return lines;
         },
         handleInput(data: string): void {
           if (closed) return;
-          if (matchesKey(data, Key.ctrl("c")) || keybindings.matches(data, "app.clear")) {
-            const now = Date.now();
-            if (ctrlCArmed && now - lastCtrlC < 1000) {
-              finish({ type: "exit" });
-              return;
-            }
-            lastCtrlC = now;
-            ctrlCArmed = true;
-            ctrlDArmed = false;
-            editor.setText("");
-            refresh();
-            return;
-          }
           if (matchesKey(data, Key.ctrl("d"))) {
             const now = Date.now();
             if (ctrlDArmed && now - lastCtrlD < 1000) {
@@ -281,7 +265,6 @@ export async function runQuiz(
             }
             lastCtrlD = now;
             ctrlDArmed = true;
-            ctrlCArmed = false;
             editor.setText("");
             refresh();
             return;
@@ -295,7 +278,6 @@ export async function runQuiz(
             void explain();
             return;
           }
-          ctrlCArmed = false;
           ctrlDArmed = false;
           editor.handleInput(data);
         },
@@ -306,5 +288,4 @@ export async function runQuiz(
     },
     { overlay: false, blocked: { kind: "question", message: "Waiting for your answer" } },
   );
-  if (result?.type === "exit") ctx.shutdown();
 }
