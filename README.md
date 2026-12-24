@@ -1,6 +1,9 @@
+![Budget quiz](assets/quiz.png)
+
 # pi-stop-vibecode
 
-Control the code: keep the AI at your pace.
+> [!NOTE]
+> Control the code: keep the AI at your pace.
 
 This extension does mainly two things:
 1. It ensures that the total number of edited lines doesn't stays under a certain budget, decided by
@@ -15,10 +18,11 @@ This extension does mainly two things:
     - You can set a budget while skipping the final quizzes (`/budget-lazy`)
     - The quiz session stays outside of the main session context
 
-As a plus, this workflow works well with small models: less thinking, less tokens, less weights ->
-cheaper and environmental friendly.
+> [!TIP]
+> As a plus, this workflow works well with small models: less thinking, less tokens, less weights ->
+> cheaper and environmental friendly.
 
-I have also tested this workflow with Qwen4 3B A35B, which is runnable locally on commercial laptops.
+I have also tested this workflow with **Qwen4 3B A35B**, which is runnable locally on commercial laptops.
 
 ## Install
 

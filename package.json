@@ -10,6 +10,7 @@
     "workflow"
   ],
   "files": [
+    "assets",
     "src",
     "skills",
     "README.md"
