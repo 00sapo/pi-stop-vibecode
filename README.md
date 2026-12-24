@@ -6,7 +6,7 @@
 > Control the code: keep the AI at your pace.
 
 This extension does mainly two things:
-1. It ensures that the total number of edited lines doesn't stays under a certain budget, decided by
+1. It ensures that the total number of edited lines stays under a certain budget, decided by
    you
     - It disables heredocs in the bash tool
     - It disables codemode and subagents
